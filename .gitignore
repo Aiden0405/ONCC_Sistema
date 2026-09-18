@@ -21,3 +21,7 @@ instance/*.db
 .vscode/
 # Logs
 *.log
+
+
+node_modules/
+package-lock.json
