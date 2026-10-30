@@ -443,7 +443,6 @@ function cerrarModalDetalle() {
     document.getElementById('modalDetalleActividad').classList.add('hidden');
 }
 
-// 🌟 LÓGICA JAVASCRIPT DEL REPORTE ESTANDARIZADA 
 let accionReportePendiente = null;
 
 function abrirModalConfirmarReporte(accion) {
@@ -463,7 +462,6 @@ function enviarReporteParametrizado() {
     abrirModalConfirmarReporte(function() {
         const form = document.getElementById('formReporteParametrizado');
         
-        // Captura solo los IDs que no están ocultos por si hay filtrado local en la tabla
         const filas = document.querySelectorAll('tbody tr[data-id]');
         const ids = [];
         filas.forEach(function(fila) {
@@ -472,7 +470,6 @@ function enviarReporteParametrizado() {
             }
         });
 
-        // Recoge los parámetros del formulario HTML
         const formData = new FormData(form);
         const params = new URLSearchParams(formData);
 
