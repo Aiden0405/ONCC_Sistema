@@ -4,7 +4,7 @@
 {% block content %}
 <div class="max-w-7xl mx-auto space-y-6 animate-in fade-in duration-500">
     
-    <!-- Cabecera -->
+    
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-2">
         <div>
             <p class="text-xs uppercase tracking-wider text-blue-600 dark:text-blue-400 font-bold">Cartografía Automatizada</p>
@@ -18,7 +18,7 @@
         </div>
     </div>
 
-    <!-- Panel de Filtros -->
+    
     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-6">
         <div class="flex items-center space-x-3 border-b border-gray-100 dark:border-gray-700 pb-4 mb-6">
             <i data-lucide="filter" class="text-blue-600 dark:text-blue-400 w-5 h-5"></i>
@@ -39,7 +39,7 @@
         </div>
     </div>
 
-    <!-- Directorio y Tabla Dinámica -->
+    
     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden relative">
         <div class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
@@ -65,20 +65,20 @@
                     </tr>
                 </thead>
                 <tbody id="cuerpoTablaClima" class="divide-y divide-gray-100 dark:divide-gray-700 text-gray-700 dark:text-gray-300">
-                    <!-- Filas inyectadas por JS -->
+                    
                 </tbody>
             </table>
         </div>
     </div>
 </div>
 
-<!-- ========================================================================= -->
-<!-- MODAL DE GESTIÓN CRUD DE DATOS CLIMÁTICOS MENSUALES -->
-<!-- ========================================================================= -->
+
+
+
 <div id="modalDatosClimaticos" class="fixed inset-0 z-50 hidden bg-gray-900/60 backdrop-blur-sm overflow-y-auto h-full w-full flex items-center justify-center p-4">
     <div class="relative w-full max-w-4xl bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden my-8">
         
-        <!-- Header Modal -->
+        
         <div class="px-6 py-4 bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
             <div>
                 <div class="flex items-center space-x-2">
@@ -92,13 +92,13 @@
             </button>
         </div>
 
-        <!-- Formulario Modal -->
+        
 <form id="formDatosClimaticos" onsubmit="guardarDatosClimaticos(event)" class="p-6 space-y-6">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" id="modal_id_mapa_climatico" name="id_mapa_climatico">
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-    <!-- Equipo Climático -->
+    
     <div>
         <label for="modal_id_equipo" class="block text-xs font-semibold uppercase text-gray-600 dark:text-gray-300 mb-1">Equipo Climático</label>
         <select id="modal_id_equipo" name="id_equipo" required onchange="consultarYCargarMes()" 
@@ -112,14 +112,14 @@
         </select>
     </div>
 
-    <!-- Año -->
+    
     <div>
         <label for="modal_anio" class="block text-xs font-semibold uppercase text-gray-600 dark:text-gray-300 mb-1">Año</label>
         <input type="number" id="modal_anio" name="anio" value="2026" min="2000" max="2100" required onchange="consultarYCargarMes()"
                class="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:text-white">
     </div>
 
-    <!-- Mes -->
+    
     <div>
         <label for="modal_mes" class="block text-xs font-semibold uppercase text-gray-600 dark:text-gray-300 mb-1">Mes</label>
         <select id="modal_mes" name="mes" required onchange="consultarYCargarMes()"
@@ -141,7 +141,7 @@
     </div>
 </div>
 
-    <!-- Tabla dinámicamente construida -->
+    
     <div class="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
         <div class="max-h-80 overflow-y-auto">
             <table class="w-full text-xs text-left">
@@ -409,7 +409,7 @@ function generarTablaDias(datosExistentes = {}) {
             <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50 ${esFuturo ? 'bg-gray-50/50 dark:bg-gray-800/30' : ''}">
                 <td class="px-3 py-2 text-xs font-bold text-center text-gray-700 dark:text-gray-300">${dia}</td>
                 
-                <!-- Temperatura: -50.00 °C a 50.00 °C -->
+                
                 <td class="px-2 py-1">
                     <input type="number" step="0.01" min="-50" max="50" name="temp_${dia}" 
                            value="${d.temperatura !== undefined ? Number(d.temperatura).toFixed(2) : ''}" 
@@ -417,7 +417,7 @@ function generarTablaDias(datosExistentes = {}) {
                            placeholder="-50 a 50">
                 </td>
 
-                <!-- Precipitaciones: >= 0.00 mm -->
+                
                 <td class="px-2 py-1">
                     <input type="number" step="0.01" min="0" max="2000" name="prec_${dia}" 
                            value="${d.precipitaciones !== undefined ? Number(d.precipitaciones).toFixed(2) : ''}" 
@@ -425,7 +425,7 @@ function generarTablaDias(datosExistentes = {}) {
                            placeholder="≥ 0">
                 </td>
 
-                <!-- Vientos: >= 0.00 km/h -->
+                
                 <td class="px-2 py-1">
                     <input type="number" step="0.01" min="0" max="400" name="viento_${dia}" 
                            value="${d.vientos !== undefined ? Number(d.vientos).toFixed(2) : ''}" 
@@ -433,7 +433,7 @@ function generarTablaDias(datosExistentes = {}) {
                            placeholder="≥ 0">
                 </td>
 
-                <!-- Humedad: 0.00 % a 100.00 % -->
+                
                 <td class="px-2 py-1">
                     <input type="number" step="0.01" min="0" max="100" name="hum_${dia}" 
                            value="${d.humedad !== undefined ? Number(d.humedad).toFixed(2) : ''}" 

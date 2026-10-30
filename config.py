@@ -17,12 +17,10 @@ def build_database_uri():
         name = os.environ.get('DB_NAME', 'oncc')
         return f'postgresql+psycopg2://{user}:{password}@{host}:{port}/{name}'
 
-    # ... (Tus bloques de MySQL y SQLite se quedan exactamente igual)
     sqlite_name = os.environ.get('SQLITE_DB_NAME', 'oncc.db')
     return f'sqlite:///{os.path.join(basedir, sqlite_name)}'
 
 
-# --- NUEVA FUNCIÓN AGREGADA ---
 def build_security_database_uri():
     """Genera la URI para conectar específicamente a la base de datos de seguridad."""
     engine = os.environ.get('DB_ENGINE', 'postgresql')
@@ -32,21 +30,17 @@ def build_security_database_uri():
         password = quote_plus(os.environ.get('DB_PASSWORD', ''))
         host = os.environ.get('DB_HOST', 'localhost')
         port = os.environ.get('DB_PORT', '5432')
-        # Buscamos la variable nueva del .env, si no existe usa 'oncc_seguridad' por defecto
         name = os.environ.get('DB_NAME_SEGURIDAD', 'oncc_seguridad')
         return f'postgresql+psycopg2://{user}:{password}@{host}:{port}/{name}'
         
-    return None # Si usas SQLite o MySQL, puedes mapear algo similar aquí si lo requieres
+    return None 
 
 
 class Config:
     SECRET_KEY = os.environ.get('SECRET_KEY') or os.urandom(32)
 
-    # Base de datos general (la que maneja todo el negocio)
     SQLALCHEMY_DATABASE_URI = build_database_uri()
 
-    # --- NUEVA CONFIGURACIÓN AGREGADA ---
-    # Enlazamos la etiqueta 'seguridad' con la URI de la base de datos de seguridad
     SQLALCHEMY_BINDS = {
         'seguridad': build_security_database_uri()
     }
@@ -58,7 +52,6 @@ class Config:
         'pool_recycle': 280,
     }
     
-    # ... (El resto de tus configuraciones de cookies y roles se quedan exactamente igual)
     SESSION_COOKIE_SECURE = os.environ.get('COOKIE_SECURE', 'true').lower() == 'true'
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
@@ -67,8 +60,6 @@ class Config:
     REMEMBER_COOKIE_SAMESITE = 'Lax'
     WTF_CSRF_ENABLED = True
     SUPER_ROLE_NAME = os.environ.get('SUPER_ROLE_NAME', 'Director Regional')
-    # Claves oficiales de prueba de Google para desarrollo local.
-    # Sustituir ambas mediante .env antes de publicar el sistema.
     RECAPTCHA_SITE_KEY = os.environ.get(
         'RECAPTCHA_SITE_KEY',
         '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI',

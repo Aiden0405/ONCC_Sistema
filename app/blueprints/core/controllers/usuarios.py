@@ -1,4 +1,3 @@
-# app/blueprints/core/controllers/usuarios.py
 import io
 import re
 from datetime import datetime
@@ -170,7 +169,6 @@ def usuario_nuevo():
         try:
             nombre = validate_person_text(nombre, field='El nombre')
             
-            # 🌟 VALIDACIÓN ROBUSTA DE CORREO
             patron_correo = r'^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$'
             if not correo or not re.match(patron_correo, correo) or len(correo) > 100:
                 raise ValueError('El correo electrónico no es válido. Debe tener un formato real (ejemplo: usuario@gmail.com).')

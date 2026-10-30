@@ -1,4 +1,3 @@
-# app/blueprints/comunitario/controllers/formaciones.py
 import io
 from datetime import datetime
 from flask import flash, redirect, render_template, request, url_for, Response
@@ -101,9 +100,6 @@ def _registrar_registro_comunitario(form):
             id_nivel=form.id_nivel.data,
         ))
 
-# ==========================================
-# 1. LISTAR Y REGISTRAR (GET y POST)
-# ==========================================
 @comunitario_bp.route('/formaciones', methods=['GET', 'POST'])
 @login_required  
 def formaciones_index():
@@ -151,9 +147,7 @@ def formaciones_reporte():
     for bitacora in BitacoraTransaccion.query.filter_by(modulo='actividades').order_by(BitacoraTransaccion.id.desc()).all():
         estados.setdefault(bitacora.registro_id, bitacora.estado_nuevo or 'Completado')
 
-    # 🌟 MEJORA: Filtro de fechas robusto para strings
     def coincide(registro):
-        # Convertimos la fecha de la DB a string (YYYY-MM-DD) por seguridad
         fecha_str = str(registro.get('fecha_actividad_cruda', '')) 
         
         return (
@@ -163,7 +157,6 @@ def formaciones_reporte():
             and (not tipo or registro.get('tipo') == tipo)
             and (not desde or fecha_str >= desde)
             and (not hasta or fecha_str <= hasta)
-            # Para filtrado manual por Mes o Año si se enviaran:
             and (not mes or (len(fecha_str) >= 7 and int(fecha_str[5:7]) == mes))
             and (not anio or (len(fecha_str) >= 4 and int(fecha_str[0:4]) == anio))
             and (not estado or estados.get(registro.get('id_actividad'), 'Completado') == estado)
@@ -171,7 +164,6 @@ def formaciones_reporte():
 
     filas_filtradas = [r for r in registros if coincide(r)]
 
-    # 🌟 GENERACIÓN DE PDF ORDENADA Y AJUSTADA
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=landscape(letter), rightMargin=25, leftMargin=25, topMargin=25, bottomMargin=25)
     elements = []
@@ -212,7 +204,7 @@ def formaciones_reporte():
             Paragraph(str(reg.get('fecha_actividad_cruda', '')), body_cell_style),
             Paragraph(str(reg.get('nombre_nivel', '')), body_cell_style),
             Paragraph(str(estados.get(reg.get('id_actividad'), 'Completado')), body_cell_style)
-        ])
+        ]) 
         
     t = Table(table_data, colWidths=[65, 32, 140, 110, 65, 150, 65, 80, 65])
     t.setStyle(TableStyle([
@@ -270,9 +262,6 @@ def formacion_nuevo():
     )
 
 
-# ==========================================
-# 2. MODIFICAR / ACTUALIZAR (POST)
-# ==========================================
 @comunitario_bp.route('/formaciones/editar/<int:id_formacion>', methods=['POST'])
 @login_required
 def formacion_editar(id_formacion):
@@ -323,9 +312,6 @@ def formacion_editar(id_formacion):
     return redirect(url_for('comunitario.formaciones_index'))
 
 
-# ==========================================
-# 3. ELIMINAR (POST)
-# ==========================================
 @comunitario_bp.route('/formaciones/eliminar/<int:id_formacion>', methods=['POST'])
 @login_required
 def formacion_eliminar(id_formacion):
@@ -350,10 +336,6 @@ def formacion_eliminar(id_formacion):
 
     return redirect(url_for('comunitario.formaciones_index'))
 
-
-# ==========================================
-# 4. CAMBIAR ESTADO (Compatibilidad)
-# ==========================================
 @comunitario_bp.route('/formaciones/cambiar_estado/<int:id_formacion>', methods=['POST'])
 @login_required
 def formacion_cambiar_estado(id_formacion):

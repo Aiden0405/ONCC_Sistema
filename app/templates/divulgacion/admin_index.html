@@ -20,7 +20,7 @@
         </div>
     </div>
 
-    <!-- SECCIÓN DE REPORTE PARAMETRIZADO AVANZADO -->
+    
     <div class="rounded-xl shadow-sm border p-4 bg-white border-gray-100 dark:bg-gray-800 dark:border-gray-700">
         <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-bold uppercase tracking-wide text-gray-700 dark:text-gray-200">Reporte parametrizado</h3>
@@ -164,10 +164,10 @@
                             {{ p.creado_en.strftime('%Y-%m-%d') }}
                         </td>
                         
-                        <!-- BOTONES DE ACCIÓN -->
+                        
                         <td class="px-6 py-4 text-right whitespace-nowrap space-x-1">
                             
-                            <!-- 👁️ BOTÓN VER DETALLES (MODAL) -->
+                            
                             <button type="button" 
                                     onclick="abrirModalDetalle(this)"
                                     data-titulo="{{ p.titulo }}"
@@ -186,7 +186,7 @@
                                 <i data-lucide="eye" class="w-3.5 h-3.5 mr-1"></i> Ver
                             </button>
 
-                            <!-- ✏️ BOTÓN EDITAR -->
+                            
                             {% if has_permission('editar_divulgaciones') or is_superuser() %}
                                 <a href="{{ url_for('core.divulgacion_admin_editar', pub_id=p.id) }}" class="inline-flex items-center px-2.5 py-1.5 rounded-md text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-300 transition-colors">
                                     <i data-lucide="edit" class="w-3.5 h-3.5 mr-1"></i> Editar
@@ -247,9 +247,9 @@
     </div>
 </div>
 
-<!-- ============================================================== -->
-<!-- 🔍 MODAL DE DETALLE COMPLETO Y TRAZABILIDAD INSTITUCIONAL      -->
-<!-- ============================================================== -->
+
+
+
 <div id="modalDetalleDivulgacion" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 max-w-2xl w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         
@@ -330,7 +330,7 @@
     </div>
 </div>
 
-<!-- Modal Confirmar Generar Reporte PDF -->
+
 <div id="modal-confirmar-reporte" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm">
     <div class="rounded-xl shadow-xl w-full max-w-md bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-6 text-center relative">
         <button onclick="document.getElementById('modal-confirmar-reporte').classList.add('hidden')" class="absolute top-3 right-3 text-gray-400 hover:text-gray-600 dark:hover:text-white transition-colors">

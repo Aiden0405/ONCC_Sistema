@@ -28,7 +28,7 @@
     <div class="p-6 rounded-xl shadow-sm border bg-white dark:bg-gray-800 dark:border-gray-700 space-y-6">
         
         <div class="flex items-center space-x-4">
-            <!-- Icono y header en verde institucional -->
+            
             <div class="w-12 h-12 rounded-full flex items-center justify-center bg-green-50 dark:bg-green-900/40 text-green-600 dark:text-green-400 shrink-0">
                 <i data-lucide="map-pin" class="w-6 h-6"></i>
             </div>
@@ -41,14 +41,14 @@
         <form method="POST" action="{{ url_for('geomatica.procesar_archivo') }}" enctype="multipart/form-data" class="space-y-5" id="formMapa">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             
-            <!-- Selector de Actividad Mejorado y Filtrado -->
+            
             <div class="flex flex-col space-y-2">
                 <label class="block text-xs font-bold uppercase text-gray-700 dark:text-gray-300 tracking-wide">Asignar a Actividad Ejecutada</label>
                 <div class="relative">
                     <select name="id_actividad" required class="w-full p-3 pl-4 pr-10 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-700 text-gray-800 dark:text-white focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none shadow-sm appearance-none cursor-pointer transition-all">
     <option value="" class="text-gray-500 dark:text-gray-400 dark:bg-gray-700">-- Seleccione la actividad planificada --</option>
     {% for act in actividades_disponibles %}
-        <!-- Filtra solo 'Mapa de Riesgo' Y que NO tenga un mapa asignado previa o actualmente -->
+        
         {% if (act.tipo_actividad|lower == 'mapa de riesgo' or act.tipo_actividad|lower == 'mapa_riesgo') and not act.mapa_asignado and not act.asignada %}
             <option value="{{ act.id_actividad }}" class="text-gray-800 dark:text-white dark:bg-gray-700 font-medium">
                 ID: {{ act.id_actividad }} | Planificada: {{ act.fecha_actividad }}
@@ -75,7 +75,7 @@
                             <i data-lucide="upload" class="w-5 h-5"></i>
                             <span id="texto-archivo" class="text-sm font-medium">Clic para subir archivo...</span>
                         </div>
-                        <!-- Soporte extendido para .geojson -->
+                        
                         <input type="file" id="archivo_mapa" name="archivo_mapa" accept=".kml, .geojson, .jpg, .jpeg, .png" class="hidden" onchange="document.getElementById('texto-archivo').innerText = this.files[0] ? this.files[0].name : 'Clic para subir archivo...'" />
                     </div>
                     <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-1.5 leading-tight flex items-start gap-1">

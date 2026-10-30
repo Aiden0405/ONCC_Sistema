@@ -1,8 +1,6 @@
-# === SUBIMOS LA SEGURIDAD AL PRINCIPIO PARA EVITAR QUE FALLE LA TABLA INTERMEDIA ===
 from app.models.role import Role
 from app.models.usuario import Usuario
 
-# === EL RESTO DE TUS MODELOS TRANSACCIONALES ===
 from app.models.actividad import Actividad
 from app.models.bitacora import BitacoraTransaccion
 from app.models.notificacion import Notificacion

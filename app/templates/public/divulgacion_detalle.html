@@ -5,7 +5,7 @@
 {% block content %}
 <div class="max-w-3xl mx-auto space-y-6 py-6 animate-in fade-in duration-500">
     
-    <!-- ENCABEZADO Y METADATOS -->
+    
     <div class="space-y-3">
         <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-700">
             <i data-lucide="file-text" class="w-4 h-4"></i>
@@ -24,7 +24,7 @@
         </div>
     </div>
 
-    <!-- IMAGEN DE PORTADA (FOTO DE CAMPO O BANNER INSTITUCIONAL) -->
+    
     {% if actividad_vinculada and actividad_vinculada.imagenes_asociadas and actividad_vinculada.imagenes_asociadas|length > 0 %}
         <div class="w-full h-72 md:h-96 rounded-2xl overflow-hidden shadow-sm border border-gray-200">
             <img src="{{ url_for('static', filename=actividad_vinculada.imagenes_asociadas[0].imagen.url_imagen) }}" 
@@ -47,10 +47,10 @@
         </div>
     {% endif %}
 
-    <!-- CONTENIDO EDITORIAL -->
+    
     <div class="bg-white rounded-2xl border border-gray-200 p-6 md:p-8 shadow-sm space-y-6">
         
-        <!-- RESUMEN EJECUTIVO -->
+        
         {% if publicacion.resumen %}
         <div class="p-4 rounded-xl bg-slate-50 border-l-4 border-emerald-600 text-slate-700 text-sm leading-relaxed">
             <strong class="text-slate-900 block mb-1">Resumen Ejecutivo:</strong>
@@ -58,12 +58,12 @@
         </div>
         {% endif %}
 
-        <!-- CUERPO PRINCIPAL DEL ARTÍCULO -->
+        
         <div class="text-slate-800 text-base leading-relaxed whitespace-pre-line font-normal">
             {{ publicacion.contenido }}
         </div>
 
-        <!-- FICHA DE AVAL TERRITORIAL (FORMATO INSTITUCIONAL LIMPIO) -->
+        
         {% if actividad_vinculada %}
         <div class="mt-8 pt-6 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-slate-600 bg-slate-50 p-4 rounded-xl">
             <div>
@@ -83,7 +83,7 @@
         {% endif %}
     </div>
 
-    <!-- BOTÓN DE RETORNO -->
+    
     <div class="pt-4 flex justify-start">
         <a href="{{ url_for('public.home') }}" class="inline-flex items-center text-sm font-semibold text-slate-600 hover:text-slate-900 transition-colors">
             <i data-lucide="arrow-left" class="w-4 h-4 mr-1.5"></i> Volver al inicio

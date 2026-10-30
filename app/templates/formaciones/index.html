@@ -16,7 +16,7 @@
     </div>
   </div>
 
-  <!-- 🌟 SECCIÓN DE REPORTE PARAMETRIZADO ESTANDARIZADO -->
+  
   <div class="rounded-xl shadow-sm border p-4 bg-white border-gray-100 dark:bg-gray-800 dark:border-gray-700">
     <div class="flex items-center justify-between mb-3">
       <h3 class="text-sm font-bold uppercase tracking-wide text-gray-700 dark:text-gray-200">Reporte parametrizado</h3>
@@ -79,7 +79,7 @@
           </select>
       </div>
       
-      <!-- 🌟 CONDICIÓN CORREGIDA PARA QUE SIEMPRE SALGA A LOS ADMINS -->
+      
       {% if current_user.id_rol|int in (1, 2) or current_user.has_permission('reportes_formaciones') or current_user.rol == config.SUPER_ROLE_NAME %}
       <div class="space-y-1">
           <button type="button" onclick="enviarReporteParametrizado()" class="w-full bg-amber-600 hover:bg-amber-700 text-white rounded-md px-4 py-2 text-sm font-medium inline-flex items-center justify-center transition-colors shadow-sm h-[38px]">
@@ -101,7 +101,7 @@
     {% endif %} 
   {% endwith %}
 
-  <!-- FORMULARIO SUPERIOR DE REGISTRO -->
+  
   <div class="rounded-xl shadow-sm border p-6 bg-white border-gray-100 dark:bg-gray-800 dark:border-gray-700">
     <h3 class="text-sm font-bold uppercase tracking-wide text-green-700 dark:text-green-400 mb-4 flex items-center">
       <i data-lucide="graduation-cap" class="w-4 h-4 mr-2"></i> Registrar actividad comunitaria
@@ -167,7 +167,7 @@
     </form>
   </div>
 
-  <!-- TABLA DE HISTORIAL -->
+  
   <div class="rounded-xl shadow-sm border overflow-hidden bg-white border-gray-100 dark:bg-gray-800 dark:border-gray-700">
     <div class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
       <div>
@@ -272,7 +272,7 @@
 
 </div>
 
-<!-- MODAL DE EDICIÓN -->
+
 <div id="modalEdicion" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
   <div class="bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full p-6 shadow-xl space-y-4 border border-gray-100 dark:border-gray-700">
     <div class="flex justify-between items-center border-b pb-2 dark:border-gray-700">
@@ -349,7 +349,7 @@
   </div>
 </div>
 
-<!-- 🌟 MODAL CONFIRMAR REPORTE ESTANDARIZADO -->
+
 <div id="modal-confirmar-reporte" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm">
     <div class="rounded-xl shadow-xl w-full max-w-md bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-6 text-center relative">
         <button onclick="document.getElementById('modal-confirmar-reporte').classList.add('hidden')" class="absolute top-3 right-3 text-gray-400 hover:text-gray-600 dark:hover:text-white transition-colors">

@@ -21,7 +21,7 @@
         <form method="POST" action="{% if actividad_obj %}{{ url_for('monitoreo.editar', actividad_id=actividad_obj.id_actividad) }}{% else %}{{ url_for('monitoreo.nueva') }}{% endif %}" enctype="multipart/form-data" class="p-8 space-y-8">
             {{ form.hidden_tag() }}
             
-            <!-- 1. DATOS GENERALES -->
+            
             <div class="space-y-4">
                 <h3 class="text-sm font-bold uppercase tracking-wide flex items-center text-green-700 dark:text-green-400 border-b border-gray-100 dark:border-gray-700 pb-2">
                     <i data-lucide="activity" class="mr-2 w-4 h-4"></i> 1. Datos Generales de la Jornada
@@ -63,7 +63,7 @@
                 </div>
             </div>
 
-            <!-- 2. DESPLIEGUE TERRITORIAL Y CATÁLOGOS -->
+            
             <div class="space-y-4">
                 <h3 class="text-sm font-bold uppercase tracking-wide flex items-center text-green-700 dark:text-green-400 border-b border-gray-100 dark:border-gray-700 pb-2">
                     <i data-lucide="map-pin" class="mr-2 w-4 h-4"></i> 2. Despliegue Territorial y Parametrización
@@ -115,7 +115,7 @@
                 </div>
             </div>
 
-            <!-- 3. DESCRIPCIÓN Y ALCANCE -->
+            
             <div class="space-y-4">
                 <h3 class="text-sm font-bold uppercase tracking-wide flex items-center text-green-700 dark:text-green-400 border-b border-gray-100 dark:border-gray-700 pb-2">
                     <i data-lucide="file-text" class="mr-2 w-4 h-4"></i> 3. Descripción y Alcance
@@ -134,7 +134,7 @@
                 </div>
             </div>
 
-            <!-- 4. SOPORTES Y EVIDENCIAS -->
+            
             <div class="space-y-4">
                 <h3 class="text-sm font-bold uppercase tracking-wide flex items-center text-green-700 dark:text-green-400 border-b border-gray-100 dark:border-gray-700 pb-2">
                     <i data-lucide="paperclip" class="mr-2 w-4 h-4"></i> 4. Soportes, Acuerdos y Archivos Vinculados
@@ -171,10 +171,10 @@
                                 <input type="file" id="input_fotos" name="fotos_archivos" accept="image/*" multiple class="absolute inset-0 opacity-0 cursor-pointer" onchange="previsualizarFotos(this)">
                             </div>
                             
-                            <!-- CONTENEDOR PREVISUALIZACIÓN -->
+                            
                             <div id="vista_previa_fotos" class="grid grid-cols-4 gap-2 pt-3 hidden"></div>
 
-                            <!-- FOTOS PREVIAS -->
+                            
                             {% if actividad_obj and actividad_obj.fotos_archivos %}
                                 <div class="pt-3 border-t dark:border-gray-700 mt-3">
                                     <p class="text-[10px] text-gray-500 font-bold uppercase mb-2">Fotos cargadas previamente:</p>

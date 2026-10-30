@@ -9,8 +9,6 @@ FASES_COMUNIDAD_MAPA = [
     'Entrega del Mapa',
 ]
 
-# Slugs funcionales permitidos en el catalogo global de permisos.
-# Los permisos legacy se conservan en el seed solo para compatibilidad.
 KNOWN_PERMISSION_SLUGS = (
     'ver_usuarios', 'registrar_usuarios', 'editar_usuarios', 'eliminar_usuarios',
     'ver_roles', 'registrar_roles', 'editar_roles', 'eliminar_roles',

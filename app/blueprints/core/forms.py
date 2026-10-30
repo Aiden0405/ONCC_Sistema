@@ -25,7 +25,6 @@ class ResetPasswordForm(FlaskForm):
 
 
 class PublicacionForm(FlaskForm):
-    # Selector de la Actividad Padre Registrada
     id_actividad = SelectField(
         'Actividad de Campo (Origen)',
         coerce=int,

@@ -1,4 +1,3 @@
-# app/blueprints/core/controllers/catalogos.py
 from flask import render_template, request, redirect, url_for, flash
 from flask_login import current_user, login_required
 from sqlalchemy import text
@@ -19,7 +18,6 @@ def catalogos_index():
     instituciones = Institucion.query.order_by(Institucion.id_institucion.asc()).all()
     niveles = Nivel.query.order_by(Nivel.id_nivel.asc()).all()
     
-    # 🌟 Consulta ampliada para incluir Estado, Municipio y Parroquia en jerarquía formal
     parroquias = db.session.execute(
         text("""
             SELECT p.id_parroquia, p.nombre_parroquia, m.nombre_municipio, e.nombre_estado 
@@ -39,9 +37,6 @@ def catalogos_index():
     )
 
 
-# ==============================================================================
-# CRUD INSTITUCIONES
-# ==============================================================================
 @login_required
 def nueva_institucion():
     verificar_permiso_dinamico('registrar_instituciones')
@@ -120,9 +115,6 @@ def eliminar_institucion(id_inst):
     return redirect(url_for('core.catalogos_index'))
 
 
-# ==============================================================================
-# CRUD COMUNIDADES
-# ==============================================================================
 @login_required
 def nueva_comunidad():
     verificar_permiso_dinamico('registrar_comunidades')
@@ -197,9 +189,6 @@ def eliminar_comunidad(id_com):
     return redirect(url_for('core.catalogos_index'))
 
 
-# ==============================================================================
-# CRUD NIVELES DE INSTRUCCIÓN
-# ==============================================================================
 @login_required
 def nuevo_nivel():
     verificar_permiso_dinamico('registrar_niveles')

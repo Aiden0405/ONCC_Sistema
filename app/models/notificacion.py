@@ -13,7 +13,6 @@ class Notificacion(db.Model):
     leido = db.Column(db.Boolean, default=False)
     fecha_creacion = db.Column(db.DateTime, default=datetime.utcnow)
 
-    # Alias para compatibilidad con código que use usuario_id
     usuario_id = synonym('id_usuario')
 
     usuario = db.relationship(

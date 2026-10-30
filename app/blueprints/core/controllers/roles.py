@@ -18,9 +18,6 @@ from app.constants import KNOWN_PERMISSION_SLUGS, RBAC_MODULES
 from app.utils.authorization import current_role_id, is_superuser_role, verificar_permiso_dinamico
 
 
-# =============================================================================
-#  RUTAS DE ROLES
-# =============================================================================
 
 @core_bp.route('/admin/roles/')
 @login_required
@@ -28,7 +25,6 @@ def rol_index():
     verificar_permiso_dinamico('ver_roles')
     roles = Role.query.order_by(Role.id_rol).all()
     
-    # 🌟 Agrupación inteligente idéntica a la vista de Usuarios
     permisos = Permission.query.order_by(Permission.nombre_modulo).all()
     permisos_por_nombre = {permiso.nombre_modulo: permiso for permiso in permisos}
     permisos_por_modulo = []
@@ -44,7 +40,6 @@ def rol_index():
             permisos_por_modulo.append((module['label'], permisos_modulo))
             permisos_asignados.update(permiso.nombre_modulo for _, permiso in permisos_modulo)
             
-    # Manejo seguro por si no has importado LEGACY_PERMISSION_NAMES en este archivo
     try:
         from app.constants import LEGACY_PERMISSION_NAMES
         legacy_names = LEGACY_PERMISSION_NAMES
@@ -383,9 +378,6 @@ def usuario_permiso_excepcion(usuario_id):
     return redirect(url_for('usuario.index'))
 
 
-# =============================================================================
-#  RUTAS DEL CATÁLOGO DE PERMISOS ATÓMICOS 
-# =============================================================================
 
 @core_bp.route('/admin/permisos/')
 @login_required
@@ -402,17 +394,14 @@ def permiso_reporte():
     verificar_permiso_dinamico('reportes_permisos')
     permisos = Permission.query.order_by(Permission.nombre_modulo).all()
     
-    # 1. Filtros parametrizados
     modulo_filtro = request.args.get('modulo', '').strip().lower()
     asignacion_filtro = request.args.get('asignacion', '').strip()
     
     def coincide_permiso(p):
-        # Filtrar por módulo (buscando palabras clave en el nombre del permiso)
         if modulo_filtro:
             if modulo_filtro not in p.nombre_modulo:
                 return False
         
-        # Filtrar por exposición/asignación
         cantidad_roles = len(p.roles)
         if asignacion_filtro == 'huerfanos' and cantidad_roles > 0:
             return False
@@ -423,7 +412,6 @@ def permiso_reporte():
         
     permisos_finales = [p for p in permisos if coincide_permiso(p)]
 
-    # 🌟 GENERACIÓN DE PDF PROFESIONAL PARA PERMISOS
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=landscape(letter), rightMargin=30, leftMargin=30, topMargin=30, bottomMargin=30)
     elements = []

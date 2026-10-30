@@ -45,7 +45,6 @@ def test_login_flow_with_seeded_user(app, client):
         db.session.add(usuario)
         db.session.commit()
 
-    # Intentar login con usuario creado para la prueba
     resp = client.post('/auth/login', data={
         'correo': correo,
         'password': password,

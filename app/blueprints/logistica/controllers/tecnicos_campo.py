@@ -28,7 +28,6 @@ def tecnicos_nuevo():
         flash(resultado['error'], 'error')
         return redirect(url_for('logistica.tecnicos_campo_index'))
 
-    # 🌟 REGISTRO EN BITÁCORA
     try:
         nombre_usr = getattr(current_user, 'nombre_usuario', None) or getattr(current_user, 'usuario', 'Administrador')
         nombres = request.form.get('nombres', '').strip()
@@ -65,7 +64,6 @@ def tecnicos_editar(tecnico_id):
         flash(resultado['error'], 'error')
         return redirect(url_for('logistica.tecnicos_campo_index'))
 
-    # 🌟 REGISTRO EN BITÁCORA
     try:
         nombre_usr = getattr(current_user, 'nombre_usuario', None) or getattr(current_user, 'usuario', 'Administrador')
         nombres = request.form.get('nombres', '').strip()
@@ -94,7 +92,6 @@ def tecnicos_editar(tecnico_id):
 @login_required
 def tecnicos_eliminar(tecnico_id):
     verificar_permiso_dinamico('eliminar_tecnicos')
-    # 🌟 REGISTRO EN BITÁCORA ANTES DE ELIMINAR
     try:
         nombre_usr = getattr(current_user, 'nombre_usuario', None) or getattr(current_user, 'usuario', 'Administrador')
         db.session.add(BitacoraTransaccion(

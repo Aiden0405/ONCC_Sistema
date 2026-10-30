@@ -11,7 +11,6 @@ from sqlalchemy.exc import IntegrityError, DataError, DatabaseError
 import kml2geojson
 from app import db
 from contextlib import contextmanager
-# NOTA: Asegúrate de que el modelo ElementosMapaRiesgo esté bien importado (en tu código original decías ElementoMapaRiesgo en algunas partes, lo he unificado)
 from app.models.geomatica import MapaRiesgo, ElementosMapaRiesgo, Simbologia
 from app.models.actividad import Actividad
 from app.models.esquema_activo import ComunidadActiva, ParroquiaActiva, MunicipioActivo, EstadoActivo
@@ -19,7 +18,6 @@ from app.services.notificacion import ServicioNotificacion
 from app.utils.authorization import verificar_permiso_dinamico
 from app.services.reportes import respuesta_csv
 
-# VALIDACIÓN SEPARADA POR TIPO DE MÓDULO
 EXTENSIONES_MAPAS = {'png', 'jpg', 'jpeg', 'svg', 'webp', 'kml', 'geojson'}
 EXTENSIONES_SIMBOLOS = {'png', 'jpg', 'jpeg', 'svg', 'webp'}
 
@@ -37,31 +35,26 @@ def obtener_poligono_kml(filepath):
         tree = ET.parse(filepath)
         root = tree.getroot()
 
-        # Eliminar namespaces de XML dinámicamente para iteración limpia
         for elem in root.iter():
             if '}' in elem.tag:
                 elem.tag = elem.tag.split('}', 1)[1]
 
-        # Buscar la primera etiqueta <Polygon> en cualquier nivel del documento
         for polygon in root.iter('Polygon'):
             coords_node = polygon.find('.//coordinates')
             
             if coords_node is not None and coords_node.text:
                 coord_tuples = []
-                # split() separa automáticamente por espacios, saltos de línea y tabs
                 puntos_raw = coords_node.text.strip().split()
                 
                 for pt in puntos_raw:
                     parts = pt.split(',')
                     if len(parts) >= 2:
                         try:
-                            # Se toma partes[0] (Lon) y partes[1] (Lat), descartando la altitud (3D)
                             coord_tuples.append([float(parts[0]), float(parts[1])])
                         except ValueError:
                             continue
                 
                 if len(coord_tuples) >= 3:
-                    # Garantizar cierre del polígono si la primera coordenada no coincide con la última
                     if coord_tuples[0] != coord_tuples[-1]:
                         coord_tuples.append(coord_tuples[0])
                         
@@ -103,7 +96,6 @@ def extraer_y_procesar_vectores(filepath, nuevo_mapa):
     if geom_json:
         geom_str = json.dumps(geom_json)
 
-        # Inyección espacial mediante PostGIS (2D, WGS84, MultiPolygon)
         nuevo_mapa.poligonal_comunidad = db.func.ST_Multi(
             db.func.ST_SetSRID(
                 db.func.ST_Force2D(db.func.ST_GeomFromGeoJSON(geom_str)), 
@@ -166,13 +158,11 @@ def vista_carga_ssbc():
     """ Vista del formulario de carga con selector de actividades """
     cargas = MapaRiesgo.query.order_by(MapaRiesgo.fecha_creacion.desc()).all()
     
-    # Consulta optimizada: Trae únicamente las actividades de tipo MAPA_RIESGO
-    # que NO tienen un registro correspondiente en la tabla MapaRiesgo
     actividades_disponibles = Actividad.query.outerjoin(
         MapaRiesgo, Actividad.id_actividad == MapaRiesgo.id_actividad
     ).filter(
         Actividad.tipo_actividad == 'MAPA_RIESGO',
-        MapaRiesgo.id_actividad == None  # Muestra solo las no asignadas
+        MapaRiesgo.id_actividad == None  
     ).all()
 
     estados_flujo = ['Pendiente', 'En Revisión', 'Aprobado', 'Rechazado']
@@ -292,7 +282,6 @@ def procesar_archivo():
 
                 nuevo_mapa.ruta_kml = f'uploads/mapas/vectores/{filename}' 
                 
-                # Procesa y extrae la poligonal de la comunidad
                 extraer_y_procesar_vectores(ruta_guardado, nuevo_mapa)
 
                 db.session.commit()
@@ -373,13 +362,11 @@ def obtener_mapa(mapa_id):
     if not mapa:
         return jsonify({'message': 'Mapa no encontrado'}), 404
 
-    # 1. Poligonal base de la comunidad (PostGIS)
     poligonal_base = None
     if getattr(mapa, 'poligonal_comunidad', None) is not None:
         geom_base_str = db.session.scalar(db.func.ST_AsGeoJSON(mapa.poligonal_comunidad))
         poligonal_base = json.loads(geom_base_str) if geom_base_str else None
 
-    # 2. Consultamos los elementos dibujados en la tabla ElementosMapaRiesgo
     consulta = db.session.query(
         ElementosMapaRiesgo, 
         Simbologia
@@ -408,15 +395,14 @@ def obtener_mapa(mapa_id):
             "geometry": json.loads(geom_json) if geom_json else None
         })
 
-    # 3. Retornamos la respuesta separando encuadre de elementos dibujados
     return jsonify({
         'id': mapa.id_mapa_riesgo,
         'nombre': mapa.nombre,
         'descripcion': mapa.descripcion,
         'ruta_kml': mapa.ruta_kml,
         'poligonal_comunidad': poligonal_base,
-        'limites_layout': mapa.limites_layout,  # <-- Solo las coordenadas del Bounding Box
-        'elementos_riesgo': features           # <-- La lista de elementos dibujados
+        'limites_layout': mapa.limites_layout,  
+        'elementos_riesgo': features           
     }), 200
 
 @login_required
@@ -436,13 +422,11 @@ def actualizar_mapa(mapa_id):
 
     mapa.fecha_creacion = datetime.now()
 
-    # Poligonal comunidad
     clave_geom = 'geometria_comunidad' if 'geometria_comunidad' in datos else ('poligonal_comunidad' if 'poligonal_comunidad' in datos else None)
     if clave_geom is not None:
         geom_val = datos.get(clave_geom)
         mapa.poligonal_comunidad = ST_GeomFromGeoJSON(json.dumps(geom_val)) if geom_val else None
 
-    # Guarda únicamente las coordenadas del encuadre
     if 'limites_layout' in datos:
         mapa.limites_layout = datos['limites_layout']
 
@@ -469,7 +453,6 @@ def eliminar_mapa(mapa_id):
         ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
         ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Mapas')
 
-        # VALIDACIÓN: Se agregó manejo de errores al intentar borrar archivos del SO
         if ruta_kml_rollback:
             path_kml = os.path.join(current_app.root_path, 'static', ruta_kml_rollback)
             if os.path.exists(path_kml):
@@ -499,7 +482,6 @@ def obtener_todos_mapas():
     parroquia_id = request.args.get('parroquia', type=int)
     comunidad_id = request.args.get('comunidad', type=int)
 
-    # El JOIN compuesto aquí está excelente y maneja perfecto la validación espacial-relacional
     query = db.session.query(MapaRiesgo, Actividad, ComunidadActiva).join(
         Actividad, (MapaRiesgo.id_actividad == Actividad.id_actividad) & 
                    (MapaRiesgo.tipo_actividad == Actividad.tipo_actividad)
@@ -555,7 +537,6 @@ def crear_simbologia():
         archivo = request.files.get('icono')
 
         if archivo and archivo.filename != '':
-            # Usamos la lista de extensiones exclusiva para iconos de simbología
             if not archivo_permitido(archivo.filename, EXTENSIONES_SIMBOLOS):
                 return jsonify({'status': 'error', 'message': 'Formato no permitido. Usa PNG, JPG, SVG o WEBP.'}), 400
             archivo.seek(0, os.SEEK_END)
@@ -616,7 +597,6 @@ def actualizar_simbologia(id_simbologia):
         archivo = request.files.get('icono')
 
         if archivo and archivo.filename != '':
-            # Usamos la lista de extensiones exclusiva para iconos de simbología
             if not archivo_permitido(archivo.filename, EXTENSIONES_SIMBOLOS):
                 return jsonify({'status': 'error', 'message': 'Formato de icono no permitido.'}), 400
                 

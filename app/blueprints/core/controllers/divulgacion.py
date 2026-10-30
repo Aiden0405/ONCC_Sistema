@@ -84,9 +84,6 @@ def _registrar_visita_mensual():
     return VisitaPortal.query.filter_by(mes=mes_actual).count()
 
 
-# ==============================================================================
-# VISTAS PÚBLICAS
-# ==============================================================================
 
 @core_bp.route('/')
 def home():
@@ -160,9 +157,6 @@ def contacto():
     return render_template('public/contacto.html')
 
 
-# ==============================================================================
-# PANEL ADMINISTRATIVO
-# ==============================================================================
 
 @core_bp.route('/admin/divulgacion/')
 @login_required
@@ -200,14 +194,12 @@ def divulgacion_reporte():
     
     publicaciones = Publicacion.query.order_by(Publicacion.creado_en.desc()).all()
     
-    # 1. Filtro inteligente por IDs visibles desde la tabla (vía JavaScript)
     ids_param = request.args.get('ids')
     if ids_param:
         id_list = [int(x) for x in ids_param.split(',') if x.strip().isdigit()]
         if id_list:
             publicaciones = [p for p in publicaciones if p.id_publicacion in id_list]
 
-    # 2. Filtros parametrizados avanzados (Tipo, Prioridad, Estatus, Fechas)
     tipo_filtro = request.args.get('tipo', '').strip()
     prioridad_filtro = request.args.get('prioridad', type=int)
     estado_filtro = request.args.get('estado', '').strip()
@@ -243,7 +235,6 @@ def divulgacion_reporte():
 
     publicaciones_finales = [p for p in publicaciones if coincide(p)]
 
-    # 🌟 GENERACIÓN DE PDF PROFESIONAL
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=landscape(letter), rightMargin=25, leftMargin=25, topMargin=25, bottomMargin=25)
     elements = []

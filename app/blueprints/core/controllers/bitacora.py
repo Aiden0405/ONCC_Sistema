@@ -17,7 +17,6 @@ def bitacora_index():
     if modulo_filtro:
         query = query.filter(BitacoraTransaccion.modulo.ilike(f"%{modulo_filtro}%"))
 
-    # Paginamos a 15 registros por página
     paginacion = query.order_by(BitacoraTransaccion.id.desc()).paginate(
         page=pagina, 
         per_page=15, 

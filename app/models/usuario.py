@@ -17,7 +17,6 @@ class Usuario(UserMixin, db.Model):
     id = synonym('id_usuario')
     nombre = synonym('nombre_usuario')
 
-    # Relación lógica directa indicando que trae UN SOLO rol (uselist=False)
     role = db.relationship(
         'Role', 
         back_populates='usuarios', 

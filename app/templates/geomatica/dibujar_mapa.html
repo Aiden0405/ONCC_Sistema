@@ -13,10 +13,10 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet-measure@3.1.0/dist/leaflet-measure.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tokml@0.4.0/tokml.js"></script>
 <style>
-    /* Uso de aspect-ratio para mantener la proporción geométrica y evitar que colapse en móviles */
+    
     #map { 
         width: 100%; 
-        aspect-ratio: 1 / 1; /* Cuadrado en teléfonos para asegurar espacio a los botones */
+        aspect-ratio: 1 / 1; 
         max-height: 55vh; 
         border-radius: 0.5rem; 
         z-index: 10; 
@@ -41,10 +41,10 @@
 </style>
 
 <div class="max-w-7xl mx-auto space-y-6 px-2 sm:px-4 lg:px-0 mt-4">
-    <!-- Encabezado y Barra de Herramientas -->
+    
     <div class="flex flex-col gap-4 mb-2 bg-white dark:bg-gray-800 p-4 sm:p-5 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
         
-        <!-- Título e Información -->
+        
         <div class="w-full border-b border-gray-100 dark:border-gray-700 pb-3">
             <h1 class="text-xl sm:text-2xl font-bold dark:text-white text-gray-800">Digitalización Interactiva de Riesgos</h1>
             <p class="text-xs sm:text-sm dark:text-gray-400 text-gray-500 mt-1">
@@ -52,12 +52,12 @@
             </p>
         </div>
         
-        <!-- Botonera Principal: Separada en Izquierda y Derecha -->
+        
         <div class="flex flex-col lg:flex-row justify-between items-center gap-4 w-full">
             
-            <!-- BLOQUE IZQUIERDO: Layout e Historial -->
+            
             <div class="flex flex-wrap items-center justify-start gap-3 w-full lg:w-auto">
-                <!-- Controles del Marco -->
+                
                 <div class="flex flex-col sm:flex-row border border-red-300 dark:border-red-800 rounded-md overflow-hidden bg-white dark:bg-gray-800 shadow-sm h-10">
                     <select id="select-formato-layout" class="px-3 py-2 text-xs sm:text-sm text-gray-700 bg-white dark:bg-gray-800 dark:text-gray-200 border-b sm:border-b-0 sm:border-r border-red-200 dark:border-red-800 outline-none cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors h-full">
                         <option value="1.414">DIN A4 / A3 (Apaisado)</option>
@@ -79,7 +79,7 @@
                     </div>
                 </div>
 
-                <!-- Botones de Historial -->
+                
                 <div class="flex border border-gray-300 dark:border-gray-600 rounded-md overflow-hidden bg-white dark:bg-gray-800 shadow-sm h-10">
                     <button id="btn-deshacer" class="px-3 text-gray-500 hover:bg-gray-100 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-gray-700 transition-colors border-r border-gray-200 dark:border-gray-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center" disabled>
                         <i data-lucide="undo" class="w-4 h-4"></i>
@@ -93,10 +93,10 @@
                 </div>
             </div>
 
-            <!-- BLOQUE DERECHO: Herramientas SIG y Acciones -->
+            
             <div class="flex flex-wrap items-center justify-end gap-3 w-full lg:w-auto">
                 
-                <!-- Menú Desplegable -->
+                
                 <div class="relative inline-block text-left z-[1000]">
                     <button id="btn-menu-herramientas" type="button" class="flex items-center justify-between h-10 px-4 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none transition-colors gap-2">
                         <i data-lucide="wrench" class="w-4 h-4 text-blue-600"></i>
@@ -104,7 +104,7 @@
                         <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-gray-500"></i>
                     </button>
 
-                    <!-- Submenú -->
+                    
                     <div id="menu-herramientas-contenido" class="hidden absolute right-0 mt-2 w-48 rounded-md shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 border border-gray-100 dark:border-gray-700 p-1 space-y-1 z-[1050]">
                         <button onclick="exportarCapaSIG('geojson'); cerrarMenuHerramientas()" class="w-full flex items-center px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-green-50 dark:hover:bg-gray-700 hover:text-green-600 rounded-md transition-colors">
                             <i data-lucide="download" class="w-4 h-4 mr-2 text-green-500"></i> Exportar GeoJSON
@@ -133,7 +133,7 @@
                     </div>
                 </div>
 
-                <!-- Botones Finales -->
+                
                 <div class="flex items-center gap-2 h-10">
                     <button id="btn-guardar" class="h-full flex justify-center bg-blue-600 hover:bg-blue-700 text-white transition-colors rounded-md text-sm font-medium px-4 shadow-sm items-center space-x-2">
                         <i data-lucide="save" class="w-4 h-4"></i>
@@ -149,10 +149,10 @@
         </div>
     </div>
 
-    <!-- Contenedor Principal (Mapa y Leyenda) -->
+    
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-4 lg:gap-6">
         
-        <!-- Sidebar Leyenda -->
+        
         <div class="lg:col-span-1 bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4 max-h-[40vh] lg:max-h-[75vh] overflow-y-auto custom-scrollbar flex flex-col order-2 lg:order-1">
             <h3 class="text-sm font-bold text-gray-800 dark:text-white uppercase tracking-wider border-b border-gray-200 dark:border-gray-700 pb-3 mb-4 flex items-center">
                 <i data-lucide="list" class="w-4 h-4 mr-2"></i> Elementos del Mapa
@@ -167,7 +167,7 @@
             </div>
         </div>
 
-        <!-- Div del Mapa -->
+        
         <div class="lg:col-span-3 p-3 sm:p-4 rounded-xl shadow-sm border bg-white dark:bg-gray-800 dark:border-gray-700 flex flex-col order-1 lg:order-2">
             <div class="flex items-start space-x-3 pb-3 mb-3 border-b border-gray-100 dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20 p-3 rounded-lg">
                 <i data-lucide="info" class="w-5 h-5 mt-0.5 text-blue-500 dark:text-blue-400 flex-shrink-0"></i>
@@ -190,6 +190,6 @@ window.ONCC_CONFIG = {
     };
 </script>
 
-<!-- 3. Llamada a tu archivo separado -->
+
 <script src="{{ url_for('static', filename='js/digitalizacion_mapa.js') }}"></script>
 {% endblock %}

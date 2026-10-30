@@ -31,7 +31,6 @@ class GestorSesion:
         pr = PasswordReset(user_id=u.id, token=token, creado_en=datetime.utcnow())
         db.session.add(pr)
         db.session.commit()
-        # En producción: enviar por correo. Aquí devolvemos token para pruebas.
         return token
 
     def confirmar_restauracion(self, token: str, nueva_password: str):

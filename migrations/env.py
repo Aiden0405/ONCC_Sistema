@@ -8,22 +8,16 @@ from alembic import context
 
 USE_TWOPHASE = False
 
-# this is the Alembic Config object, which provides
-# access to the values within the .ini file in use.
 config = context.config
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
 fileConfig(config.config_file_name)
 logger = logging.getLogger('alembic.env')
 
 
 def get_engine(bind_key=None):
     try:
-        # this works with Flask-SQLAlchemy<3 and Alchemical
         return current_app.extensions['migrate'].db.get_engine(bind=bind_key)
     except TypeError:
-        # this works with Flask-SQLAlchemy>=3
         return current_app.extensions['migrate'].db.engines.get(bind_key)
 
 
@@ -35,10 +29,6 @@ def get_engine_url(bind_key=None):
         return str(get_engine(bind_key).url).replace('%', '%%')
 
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
 config.set_main_option('sqlalchemy.url', get_engine_url())
 bind_names = []
 if current_app.config.get('SQLALCHEMY_BINDS') is not None:
@@ -53,10 +43,6 @@ for bind in bind_names:
         bind, "sqlalchemy.url", get_engine_url(bind_key=bind))
 target_db = current_app.extensions['migrate'].db
 
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
 
 
 def get_metadata(bind):
@@ -66,7 +52,6 @@ def get_metadata(bind):
     if hasattr(target_db, 'metadatas'):
         return target_db.metadatas[bind]
 
-    # legacy, less flexible implementation
     m = MetaData()
     for t in target_db.metadata.tables.values():
         if t.info.get('bind_key') == bind:
@@ -86,8 +71,6 @@ def run_migrations_offline():
     script output.
 
     """
-    # for the --sql use case, run migrations for each URL into
-    # individual files.
 
     engines = {
         '': {
@@ -121,9 +104,6 @@ def run_migrations_online():
 
     """
 
-    # this callback is used to prevent an auto-migration from being generated
-    # when there are no changes to the schema
-    # reference: http://alembic.zzzcomputing.com/en/latest/cookbook.html
     def process_revision_directives(context, revision, directives):
         if getattr(config.cmd_opts, 'autogenerate', False):
             script = directives[0]
@@ -136,8 +116,6 @@ def run_migrations_online():
                     directives[:] = []
                     logger.info('No changes in schema detected.')
 
-    # for the direct-to-DB use case, start a transaction on all
-    # engines, then run all migrations, then commit all transactions.
     engines = {
         '': {'engine': get_engine()}
     }
@@ -173,7 +151,7 @@ def run_migrations_online():
 
         for rec in engines.values():
             rec['transaction'].commit()
-    except:  # noqa: E722
+    except:  
         for rec in engines.values():
             rec['transaction'].rollback()
         raise

@@ -11,7 +11,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.utils.authorization import verificar_permiso_dinamico
 from app.services.reportes import respuesta_csv
 
-# Extensiones exclusivas para mapas climáticos (imágenes)
 EXTENSIONES_MAPAS_CLIMATICOS = {'png', 'jpg', 'jpeg', 'svg', 'webp'}
 
 def archivo_permitido(filename, extensiones_validas):
@@ -118,7 +117,6 @@ def actualizar_mapa_climatico(mapa_id):
     try:
         mapa.nombre = data.get('nombre', mapa.nombre)
         mapa.descripcion = data.get('descripcion', mapa.descripcion)
-        # Añade aquí los demás campos requeridos de tu modelo
         
         db.session.commit()
         mensaje = f'Se actualizó el mapa climático #{mapa_id}.'
@@ -152,7 +150,6 @@ def eliminar_mapa_climatico(mapa_id):
         return jsonify({'status': 'error', 'message': str(e)}), 500
 def registrar_mes_climatico():
   try:
-    # 1. Extracción y validación de parámetros principales
     id_equipo = request.form.get('id_equipo', type=int)
     anio = request.form.get('anio', type=int)
     mes = request.form.get('mes', type=int)
@@ -180,15 +177,11 @@ def registrar_mes_climatico():
 
     hoy = date.today()
 
-    # 2. Días exactos del mes (calendar.monthrange calcula bisiestos automáticamente)
     _, total_dias = calendar.monthrange(anio, mes)
 
-    # 3. Procesar día por día
     for dia in range(1, total_dias + 1):
-      # Construcción del objeto fecha
       fecha_actual = date(anio, mes, dia)
 
-      # Validación: No permitir guardar días futuros
       if fecha_actual > hoy:
         db.session.rollback()
         return (
@@ -202,13 +195,11 @@ def registrar_mes_climatico():
             400,
         )
 
-      # Extraer valores del formulario
       temp_raw = request.form.get(f'temp_{dia}')
       prec_raw = request.form.get(f'prec_{dia}')
       viento_raw = request.form.get(f'viento_{dia}')
       hum_raw = request.form.get(f'hum_{dia}')
 
-      # Validación de campos requeridos (Garantiza nullable=False)
       if any(
           v is None or str(v).strip() == ''
           for v in [temp_raw, prec_raw, viento_raw, hum_raw]
@@ -225,7 +216,6 @@ def registrar_mes_climatico():
             400,
         )
 
-      # Conversión a flotantes y comprobación de tipo
       try:
         temp = float(temp_raw)
         prec = float(prec_raw)
@@ -244,7 +234,6 @@ def registrar_mes_climatico():
             400,
         )
 
-      # Validaciones de rangos meteorológicos lógicos
       if not (-60.0 <= temp <= 60.0):
         db.session.rollback()
         return (
@@ -283,7 +272,6 @@ def registrar_mes_climatico():
             400,
         )
 
-      # 4. Upsert: Insertar o Actualizar según la clave (fecha_registro + id_equipo)
       registro = RegistroClimatico.query.filter_by(
           fecha_registro=fecha_actual, id_equipo=id_equipo
       ).first()
@@ -338,7 +326,6 @@ def registrar_mes_climatico():
         500,
     )
   try:
-    # 1. Extracción y validación de parámetros principales
     id_equipo = request.form.get('id_equipo', type=int)
     anio = request.form.get('anio', type=int)
     mes = request.form.get('mes', type=int)
@@ -366,15 +353,11 @@ def registrar_mes_climatico():
 
     hoy = date.today()
 
-    # 2. Días exactos del mes (calendar.monthrange calcula bisiestos automáticamente)
     _, total_dias = calendar.monthrange(anio, mes)
 
-    # 3. Procesar día por día
     for dia in range(1, total_dias + 1):
-      # Construcción del objeto fecha
       fecha_actual = date(anio, mes, dia)
 
-      # Validación: No permitir guardar días futuros
       if fecha_actual > hoy:
         db.session.rollback()
         return (
@@ -388,13 +371,11 @@ def registrar_mes_climatico():
             400,
         )
 
-      # Extraer valores del formulario
       temp_raw = request.form.get(f'temp_{dia}')
       prec_raw = request.form.get(f'prec_{dia}')
       viento_raw = request.form.get(f'viento_{dia}')
       hum_raw = request.form.get(f'hum_{dia}')
 
-      # Validación de campos requeridos (Garantiza nullable=False)
       if any(
           v is None or str(v).strip() == ''
           for v in [temp_raw, prec_raw, viento_raw, hum_raw]
@@ -411,7 +392,6 @@ def registrar_mes_climatico():
             400,
         )
 
-      # Conversión a flotantes y comprobación de tipo
       try:
         temp = float(temp_raw)
         prec = float(prec_raw)
@@ -430,7 +410,6 @@ def registrar_mes_climatico():
             400,
         )
 
-      # Validaciones de rangos meteorológicos lógicos
       if not (-60.0 <= temp <= 60.0):
         db.session.rollback()
         return (
@@ -469,7 +448,6 @@ def registrar_mes_climatico():
             400,
         )
 
-      # 4. Upsert: Insertar o Actualizar según la clave (fecha_registro + id_equipo)
       registro = RegistroClimatico.query.filter_by(
           fecha_registro=fecha_actual, id_equipo=id_equipo
       ).first()
@@ -523,7 +501,6 @@ def registrar_mes_climatico():
         ),
         500,
     )
-# 1. READ (Cargar / Consultar datos guardados de un mes)
 @login_required
 def cargar_mes_climatico():
   id_equipo = request.args.get('id_equipo', type=int)
@@ -536,12 +513,10 @@ def cargar_mes_climatico():
         400,
     )
 
-  # Calcular rango de fechas del mes
   _, total_dias = calendar.monthrange(anio, mes)
   fecha_inicio = date(anio, mes, 1)
   fecha_fin = date(anio, mes, total_dias)
 
-  # Buscar registros existentes
   registros = (
       RegistroClimatico.query.filter(
           RegistroClimatico.id_equipo == id_equipo,
@@ -551,7 +526,6 @@ def cargar_mes_climatico():
       .all()
   )
 
-  # Mapear resultado para el frontend
   datos = [
       {
           'dia': r.fecha_registro.day,
@@ -565,7 +539,6 @@ def cargar_mes_climatico():
 
   return jsonify({'status': 'success', 'registros': datos})
 
-# 2. UPDATE (Actualizar registros existentes de un mes)
 @login_required
 def actualizar_mes_climatico():
     try:
@@ -604,7 +577,6 @@ def actualizar_mes_climatico():
         return jsonify({'status': 'error', 'message': str(e)}), 500
 
 
-# 3. DELETE (Eliminar todo el mes registrado de un equipo)
 @login_required
 def eliminar_mes_climatico():
     try:

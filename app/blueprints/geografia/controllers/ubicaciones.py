@@ -5,20 +5,11 @@ from flask_login import current_user, login_required
 from app.utils.authorization import verificar_permiso_dinamico
 
 from app import db
-# Ajusta estas importaciones según la ubicación exacta de tus modelos geográficos
 from app.models.esquema_activo import EstadoActivo, MunicipioActivo, ParroquiaActiva, ComunidadActiva
 
-# ==========================================
-#          VISTAS (RENDER HTML)
-# ==========================================
-
-# Nota: Si en algún momento necesitas renderizar una vista propia para el módulo
-# de geografía (como un gestor de divisiones), añadirías las funciones aquí.
 
 
-# ==========================================
-#          API REST - AJAX Y FILTROS
-# ==========================================
+
 
 @login_required
 def obtener_estados():
@@ -111,9 +102,4 @@ def obtener_comunidades(id_parroquia):
         return jsonify({'status': 'error', 'message': str(e)}), 500
 
 
-# ==========================================
-#        MANTENIMIENTO DE UBICACIONES
-# ==========================================
 
-# Aquí puedes añadir funciones tipo CRUD (crear_comunidad, eliminar_comunidad)
-# en caso de que el sistema permita a los administradores registrar nuevas zonas.

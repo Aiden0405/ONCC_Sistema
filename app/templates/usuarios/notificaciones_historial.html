@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="space-y-6 animate-in fade-in duration-500 relative z-0">
-    <!-- Encabezado -->
+    
     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-gray-200 dark:border-gray-700 pb-5">
         <div>
             <h1 class="text-2xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
@@ -32,12 +32,12 @@
         </div>
     </div>
 
-    <!-- Lista de Notificaciones -->
+    
     <div class="bg-white dark:bg-gray-800 rounded-2xl border border-slate-200 dark:border-gray-700 shadow-sm overflow-hidden">
         <div class="divide-y divide-gray-100 dark:divide-gray-700/50">
             {% for alerta in historial %}
             <div class="p-4 sm:p-6 flex items-start gap-4 hover:bg-gray-50/50 dark:hover:bg-gray-700/30 transition-colors">
-                <!-- Icono Dinámico según categoría -->
+                
                 <div class="p-3 rounded-xl {% if alerta.categoria == 'Seguridad' %}bg-yellow-50 text-yellow-600 dark:bg-yellow-900/20 dark:text-yellow-400{% elif alerta.categoria == 'Usuarios' %}bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400{% else %}bg-gray-50 text-gray-500 dark:bg-gray-700 dark:text-gray-400{% endif %} flex-shrink-0">
                     {% if alerta.categoria == 'Seguridad' %}
                         <i data-lucide="shield-alert" class="w-5 h-5"></i>
@@ -48,7 +48,7 @@
                     {% endif %}
                 </div>
                 
-                <!-- Contenido -->
+                
                 <div class="flex-1 min-w-0">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
                         <div class="flex items-center gap-2">
@@ -67,7 +67,7 @@
                 </div>
             </div>
             {% else %}
-            <!-- Estado Vacío -->
+            
             <div class="p-12 text-center">
                 <div class="w-12 h-12 bg-slate-100 dark:bg-gray-700 rounded-full flex items-center justify-center mx-auto text-gray-400 mb-3">
                     <i data-lucide="mail-open" class="w-6 h-6"></i>
@@ -78,7 +78,7 @@
             {% endfor %}
         </div>
 
-        <!-- Paginación -->
+        
         {% if pagination and pagination.pages > 1 %}
         <div class="px-6 py-4 bg-gray-50 dark:bg-gray-800/50 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between">
             <span class="text-xs text-gray-500 dark:text-gray-400">

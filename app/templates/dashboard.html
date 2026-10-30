@@ -145,7 +145,7 @@
             </div>
 
             <div class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <!-- 🔒 FILTRO DE ACCESO RÁPIDO -->
+                
                 {% if current_user.id_rol in [1, 2] %}
                 <a href="{{ url_for('usuario.index') }}" class="group rounded-2xl border border-slate-200 bg-slate-50 p-4 transition hover:border-emerald-300 hover:bg-white dark:border-gray-700 dark:bg-gray-700/50 dark:hover:border-emerald-800 dark:hover:bg-gray-700">
                     <div class="flex items-center justify-between">
@@ -206,7 +206,7 @@
         </div>
     </div>
 
-    <!-- 🌟 SECCIÓN DE ACTIVIDADES RECIENTES (CORREGIDA) -->
+    
     <div class="grid grid-cols-1 gap-6 xl:grid-cols-[1.25fr_0.95fr]">
         <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-gray-700 dark:bg-gray-800">
             <div class="flex items-center justify-between gap-3">
@@ -225,7 +225,7 @@
                         <i data-lucide="file-text" class="h-5 w-5"></i>
                     </div>
                     <div class="min-w-0 flex-1">
-                        <!-- 🌟 RESCATE DINÁMICO DEL NOMBRE REAL -->
+                        
                         <p class="truncate text-sm font-semibold text-slate-900 dark:text-white">
                             {% if actividad.monitoreo and actividad.monitoreo.nombre_monitoreo %}
                                 {{ actividad.monitoreo.nombre_monitoreo }}
@@ -239,7 +239,7 @@
                                 Jornada de {{ actividad.tipo_actividad|title }}
                             {% endif %}
                         </p>
-                        <!-- 🌟 UBICACIÓN TERRITORIAL LIMPIA -->
+                        
                         <p class="truncate text-xs text-slate-500 dark:text-slate-400">
                             {{ actividad.comunidad.nombre_comunidad if actividad.comunidad else 'Comunidad Central' }}
                             {% if actividad.municipio_nombre %} - {{ actividad.municipio_nombre }}{% endif %}

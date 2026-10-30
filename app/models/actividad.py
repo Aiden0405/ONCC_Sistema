@@ -11,7 +11,7 @@ class Actividad(db.Model):
     tipo_actividad = db.Column(db.String(50), nullable=False)
     id_usuario = db.Column(db.Integer, nullable=True)
     id_comunidad = db.Column(db.Integer, db.ForeignKey('comunidad.id_comunidad'), nullable=False)
-    id_nivel = db.Column(db.Integer, db.ForeignKey('nivel.id_nivel'), nullable=True) # 👈 Columna FK requerida
+    id_nivel = db.Column(db.Integer, db.ForeignKey('nivel.id_nivel'), nullable=True) 
     descripcion = db.Column(db.Text, nullable=True)
     poblacion = db.Column(db.Integer, nullable=False, default=0, server_default='0')
     acuerdos = db.Column(db.Text, nullable=True)
@@ -23,14 +23,12 @@ class Actividad(db.Model):
         uselist=False,
         viewonly=True 
         )
-    # 2. Sinónimos reales para soporte de consultas antiguas
     id = synonym('id_actividad')
     fecha = synonym('fecha_actividad')
     actividad = synonym('tipo_actividad')
     creado_en = synonym('fecha_actividad')      
     actualizado_en = synonym('fecha_actividad') 
 
-    # 3. Propiedades virtuales (Evitan que SQLAlchemy las busque en la DB, pero responden si el código las pide)
     @property
     def id(self):
         return self.id_actividad
@@ -43,7 +41,6 @@ class Actividad(db.Model):
     def actividad(self):
         return self.tipo_actividad
 
-    # Relaciones relacionales del ONCC
     comunidad = db.relationship('ComunidadActiva', backref='actividades_oncc', lazy=True)
     nivel = db.relationship('NivelActivo', backref='actividades_oncc', lazy=True)
     

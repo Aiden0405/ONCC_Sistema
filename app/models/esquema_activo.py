@@ -48,7 +48,7 @@ class NivelActivo(db.Model):
     id_nivel = db.Column(db.Integer, primary_key=True)
     nombre_nivel = db.Column(db.String(80), unique=True, nullable=False)
     descripcion = db.Column(db.Text, nullable=False)
-
+ 
 
 class InstitucionActiva(db.Model):
     __tablename__ = 'institucion'
@@ -65,9 +65,6 @@ class InstitucionActiva(db.Model):
     comunidad = db.relationship('ComunidadActiva', backref=db.backref('instituciones', lazy='dynamic'))
 
 
-# =========================================================================
-# MODELOS COMUNITARIOS
-# =========================================================================
 
 class FormacionActiva(db.Model):
     __tablename__ = 'formacion'
@@ -82,7 +79,6 @@ class FormacionActiva(db.Model):
     id_tecnico = db.Column(db.Integer, db.ForeignKey('tecnicos.id_tecnico'), nullable=True)
     id_nivel = db.Column(db.Integer, db.ForeignKey('nivel.id_nivel'), nullable=False)
 
-    # 🌟 Nombres de backref únicos para no colisionar con Actividad
     actividad = db.relationship(
         'Actividad', 
         foreign_keys=[id_actividad], 

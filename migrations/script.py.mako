@@ -11,8 +11,6 @@ Create Date: ${create_date}
 from alembic import op
 import sqlalchemy as sa
 ${imports if imports else ""}
-
-# revision identifiers, used by Alembic.
 revision = ${repr(up_revision)}
 down_revision = ${repr(down_revision)}
 branch_labels = ${repr(branch_labels)}
@@ -37,9 +35,6 @@ def downgrade(engine_name):
             bind_names = get_bind_names()
     db_names = [''] + bind_names
 %>
-
-## generate an "upgrade_<xyz>() / downgrade_<xyz>()" function
-## for each database name in the ini file.
 
 % for db_name in db_names:
 

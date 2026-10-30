@@ -1,4 +1,3 @@
-# app/blueprints/monitoreo/controllers/actividades.py
 import os
 import io
 from datetime import datetime
@@ -58,9 +57,6 @@ def _cargar_tecnicos(form):
         form.tecnico_responsable.choices = [(0, 'No hay técnicos registrados')]
 
 
-# ==============================================================================
-# 1. READ (HISTORIAL DE ACTIVIDADES Y REPORTES)
-# ==============================================================================
 @monitoreo_bp.route('/actividades/')
 @login_required
 def actividades_index():
@@ -213,9 +209,6 @@ def actividades_reporte():
     return Response(buffer, mimetype='application/pdf', headers={'Content-Disposition': 'inline; filename=reporte_actividades.pdf'})
 
 
-# ==============================================================================
-# 2. CREATE (NUEVA ACTIVIDAD)
-# ==============================================================================
 @monitoreo_bp.route('/actividades/nueva', methods=['GET', 'POST'])
 @login_required
 def nueva():
@@ -251,7 +244,6 @@ def nueva():
         try:
             user_id = getattr(current_user, 'id_usuario', None) or getattr(current_user, 'id', 1)
 
-            # Soportar MAPA_RIESGO en los tipos permitidos
             tipos_permitidos = ['MONITOREO', 'FORMACION', 'SENSIBILIZACION', 'MAPA_RIESGO']
             tipo_final = area if area in tipos_permitidos else 'MONITOREO'
 
@@ -322,9 +314,6 @@ def nueva():
     return render_template('actividades/formulario.html', form=form, actividad_obj=None, comunidades=comunidades, niveles=niveles)
 
 
-# ==============================================================================
-# 3. UPDATE (EDITAR ACTIVIDAD - BLINDADO PARA TÍTULOS Y MÓDULOS)
-# ==============================================================================
 @monitoreo_bp.route('/actividades/<int:actividad_id>/editar', methods=['GET', 'POST'])
 @login_required
 def editar(actividad_id):
@@ -431,7 +420,6 @@ def editar(actividad_id):
             db.session.rollback()
             flash(f'Error al modificar la actividad: {str(e)}', 'error')
 
-    # PRECARGA EN GET
     if actividad_obj.monitoreo:
         actividad_obj.nombre_formulario = actividad_obj.monitoreo.nombre_monitoreo
     elif hasattr(actividad_obj, 'mapa_riesgo') and actividad_obj.mapa_riesgo and hasattr(actividad_obj.mapa_riesgo, 'nombre_mapa'):
@@ -471,9 +459,6 @@ def editar(actividad_id):
     return render_template('actividades/formulario.html', form=form, actividad_obj=actividad_obj, comunidades=comunidades, niveles=niveles)
 
 
-# ==============================================================================
-# 4. DELETE (ELIMINAR ACTIVIDAD)
-# ==============================================================================
 @monitoreo_bp.route('/actividades/<int:actividad_id>/eliminar', methods=['POST'])
 @login_required
 def eliminar(actividad_id):
@@ -494,9 +479,6 @@ def eliminar(actividad_id):
     return redirect(url_for('monitoreo.actividades_index'))
 
 
-# ==============================================================================
-# 5. CAMBIAR ESTADO RÁPIDO
-# ==============================================================================
 @monitoreo_bp.route('/actividades/<int:actividad_id>/estado', methods=['POST'])
 @login_required
 def actividades_cambiar_estado(actividad_id):

@@ -10,14 +10,12 @@ class MapaClimatico(db.Model):
     url_mapa = db.Column(db.String(250), nullable=False)
     fecha_creacion = db.Column(db.Date, nullable=False, default=func.current_date())
 
-    # Relación bidireccional con registros climáticos
     registros = db.relationship('RegistroClimatico', backref='mapa_climatico_rel', lazy=True, cascade="all, delete-orphan")
 
 
 class RegistroClimatico(db.Model):
     __tablename__ = 'registros_climaticos'
     
-    # Clave primaria compuesta según el diseño de la base de datos
     id_registro = db.Column(db.BigInteger, primary_key=True, autoincrement=True)
     fecha_registro = db.Column(db.Date, primary_key=True, nullable=False)
     

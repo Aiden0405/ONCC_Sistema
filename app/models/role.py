@@ -38,19 +38,16 @@ class Role(db.Model):
     id = synonym('id_rol')
     nombre = synonym('nombre_rol')
 
-    # Propiedad estática decorativa para evitar que Jinja se queje al leer r.descripcion
     @property
     def descripcion(self):
         return '-'
 
-    # Relación en espejo con Usuario
     usuarios = db.relationship(
         'Usuario', 
         back_populates='role',
         primaryjoin="Role.id_rol == foreign(Usuario.id_rol)"
     )
     
-    # Relación directa hacia la tabla pívot de permisos con dirección clara
     permissions_rel = db.relationship(
         'Permiso',
         primaryjoin="Role.id_rol == foreign(remote(Permiso.id_rol))",
@@ -58,7 +55,6 @@ class Role(db.Model):
         cascade="all, delete-orphan" 
     )
 
-    # Busca los módulos asociados de forma segura para la plantilla permisos.html
     @property
     def permissions(self):
         modulos_ids = [p.id_modulo for p in self.permissions_rel]
@@ -68,7 +64,7 @@ class Role(db.Model):
 
     def __init__(self, **kwargs):
         nombre = kwargs.pop('nombre', None)
-        kwargs.pop('descripcion', None) # Consumimos el argumento por seguridad
+        kwargs.pop('descripcion', None) 
         super().__init__(**kwargs)
         if nombre is not None:
             self.nombre_rol = nombre
@@ -89,7 +85,6 @@ class Permission(db.Model):
     nombre = synonym('nombre_modulo')
     descripcion = synonym('descripcion_modulo')
 
-    # Relación con la tabla pívot
     roles_rel = db.relationship(
         'Permiso',
         primaryjoin="Permission.id_modulo == foreign(remote(Permiso.id_modulo))",
@@ -104,7 +99,6 @@ class Permission(db.Model):
             return []
         return Role.query.filter(Role.id_rol.in_(roles_ids)).all()
 
-    # 🌟 AQUÍ QUEDÓ ACTUALIZADO EL CONSTRUCTOR PARA CAPTURAR EL ID DINÁMICO
     def __init__(self, **kwargs):
         id_modulo = kwargs.pop('id_modulo', None)
         nombre = kwargs.pop('nombre', None)

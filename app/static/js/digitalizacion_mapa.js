@@ -8,7 +8,7 @@ const historialAcciones = [];
 const ZOOM_BASE_ESCALA = 16;
 let posicionOriginalLayout = null; 
 
-// --- FUNCIONES DE APOYO ---
+
 function parsearEstilo(estilo) {
     if (!estilo) return {};
     if (typeof estilo === 'string') { try { return JSON.parse(estilo); } catch (e) { return {}; } }
@@ -76,7 +76,7 @@ window.aplicarEstilosSwalUI = function(btn) {
         inputActivo.value = '1';
     }
     
-    // Dar feedback visual sin destruir el modal de SweetAlert2
+    
     if (btn) {
         const textoOriginal = btn.innerHTML;
         btn.innerHTML = '¡Aplicado! ✓';
@@ -115,7 +115,7 @@ window.limpiarEstilosSwal = function(btn) {
     const validMsg = popup.querySelector('.swal2-validation-message');
     if (validMsg) validMsg.remove(); 
     
-    // Dar feedback visual sin destruir el modal
+    
     if (btn) {
         const textoOriginal = btn.innerHTML;
         btn.innerHTML = '¡Removido! ✗';
@@ -142,10 +142,10 @@ window.quitarIconoSwal = function() {
 
 function recolectarEstilosSwal() {
     const popup = Swal.getPopup();
-    if (!popup) return null; // Garantizar que leemos del modal activo
+    if (!popup) return null; 
 
     const inputActivo = popup.querySelector('#swal-personalizacion-activa');
-    // Validar explícitamente si se activó el botón
+    
     if (!inputActivo || inputActivo.value !== '1') {
         return null;
     }
@@ -303,7 +303,7 @@ function validarFormularioSwal() {
     return true;
 }
 
-// --- MANEJO DE HISTORIAL ---
+
 function actualizarBotonDeshacer() {
     const btn = document.getElementById('btn-deshacer');
     if (historialAcciones.length > 0) { btn.removeAttribute('disabled'); btn.classList.remove('opacity-50', 'cursor-not-allowed'); } 
@@ -409,7 +409,7 @@ function hayCambiosPendientes() {
     return estadoCambios.creados.length > 0 || Object.keys(estadoCambios.actualizados).length > 0 || estadoCambios.eliminados.size > 0 || estadoCambios.comunidad !== null || estadoCambios.layout !== null; 
 }
 
-// --- LOGICA DEL LAYOUT ---
+
 function isLayerInsideLayout(layer, layoutLayer) {
     if (!layoutLayer) return false;
     const boundsLayout = layoutLayer.getBounds();
@@ -504,7 +504,7 @@ capaLayout.on('pm:dragend', () => {
 });
 }
 
-// --- RENDERIZADO Y UI ---
+
 const popupUnico = L.popup();
 let elementoPopupActivoId = null;
 

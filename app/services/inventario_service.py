@@ -309,7 +309,6 @@ class InventarioService:
         )
         db.session.add(movimiento)
 
-        # La ubicación actual del equipo pasa a ser el destino del traslado
         if valores['destino'] != equipo.ubicacion:
             ubicacion_destino = InventarioService._obtener_o_crear_ubicacion(valores['destino'])
             equipo.id_ubicacion_actual = ubicacion_destino.id_ubicacion
