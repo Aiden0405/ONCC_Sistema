@@ -4,12 +4,7 @@ from wtforms.validators import ValidationError
 
 
 _PERSON_TEXT = re.compile(r"^[\w\s.,'()/-]+$", re.UNICODE)
-<<<<<<< HEAD
-_EMAIL = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
-_DOCUMENT_ID = re.compile(r"^[VEJPGvejpg]?-?\d{5,15}$")
-=======
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
->>>>>>> origin/aiden
 
 
 def normalize_text(value, *, min_length=1, max_length=255, field='Este campo'):
