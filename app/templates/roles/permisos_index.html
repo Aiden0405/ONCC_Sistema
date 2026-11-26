@@ -46,7 +46,7 @@
                 </select>
             </div>
 
-            {% if current_user.id_rol|int in (1, 2) or current_user.has_permission('reportes_permisos') or current_user.rol == config.SUPER_ROLE_NAME %}
+            {% if has_permission('reportes_permisos') or is_superuser() %}
             <button type="button" onclick="enviarReporteParametrizado()" class="lg:col-span-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md px-4 py-2 text-sm font-medium inline-flex items-center justify-center transition-colors shadow-sm w-full">
                 <i data-lucide="file-text" class="w-4 h-4 mr-2"></i> PDF
             </button>

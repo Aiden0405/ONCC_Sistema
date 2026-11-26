@@ -23,7 +23,6 @@ from app.models.geomatica import MapaRiesgo
 from app.models.visita_portal import VisitaPortal
 from app.utils.authorization import (
     current_permission_names,
-    current_role_id,
     has_permission,
     is_superuser,
     verificar_permiso_dinamico,
@@ -64,7 +63,7 @@ def _crear_cascada_divulgacion(form, usuario_id_actual, permisos_del_rol):
         fecha_publicacion=actividad_padre.fecha_actividad,
     )
 
-    if 'aprobar_divulgaciones' in permisos_del_rol or is_superuser():
+    if _puede_publicar(permisos_del_rol):
         pub.estado_publicacion = form.estado.data
         if form.estado.data == 'publicado':
             pub.publicado_en = datetime.utcnow()
@@ -73,6 +72,13 @@ def _crear_cascada_divulgacion(form, usuario_id_actual, permisos_del_rol):
 
     db.session.add(pub)
     return actividad_padre, nueva_divulgacion, pub
+
+
+def _puede_publicar(permisos):
+    return is_superuser() or {
+        'aprobar_divulgaciones',
+        'publicar_divulgaciones',
+    }.issubset(set(permisos))
 
 
 def _registrar_visita_mensual():
@@ -99,10 +105,9 @@ def home():
     if not current_user.is_authenticated:
         cant_publicados = Publicacion.query.filter_by(estado_publicacion='publicado').count()
     else:
-        rol_id_actual = current_role_id()
         usuario_id_actual = int(current_user.get_id())
 
-        if rol_id_actual == 3:
+        if not has_permission('aprobar_divulgaciones') and not is_superuser():
             cant_borradores = Publicacion.query.filter_by(id_usuario=usuario_id_actual, estado_publicacion='borrador').count()
             cant_publicados = Publicacion.query.filter_by(id_usuario=usuario_id_actual, estado_publicacion='publicado').count()
         else:
@@ -171,7 +176,7 @@ def divulgacion_admin_index():
     usuario_id_actual = int(current_user.get_id())
     permisos_del_rol = current_permission_names()
 
-    if 'aprobar_divulgaciones' not in permisos_del_rol and not is_superuser():
+    if not has_permission('aprobar_divulgaciones') and not is_superuser():
         cant_borradores = Publicacion.query.filter_by(id_usuario=usuario_id_actual, estado_publicacion='borrador').count()
         cant_publicados = Publicacion.query.filter_by(id_usuario=usuario_id_actual, estado_publicacion='publicado').count()
         publicaciones = (
@@ -319,12 +324,18 @@ def divulgacion_admin_nuevo():
 
         try:
             _, _, pub = _crear_cascada_divulgacion(form, usuario_id_actual, permisos_del_rol)
+            db.session.flush()
+            registrar_accion(
+                'Divulgación', pub.id_publicacion, 'Crear',
+                getattr(current_user, 'nombre_usuario', 'Usuario'),
+                detalle='Contenido de divulgación creado',
+                estado_nuevo=pub.estado_publicacion,
+            )
             db.session.commit()
             mensaje = f"Se registró la divulgación '{pub.titulo_publicacion[:35]}'."
             ServicioNotificacion.notificar_por_permiso('crear_divulgaciones', mensaje, emisor_id=current_user.id_usuario)
             ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Divulgación')
 
-            registrar_accion('Divulgación', pub.id_publicacion, 'Crear', getattr(current_user, 'nombre_usuario', 'Usuario'), detalle=f'Creado contenido: {pub.titulo_publicacion[:40]}...', estado_nuevo=pub.estado_publicacion)
             flash('Publicación guardada de forma exitosa.', 'success')
             return redirect(url_for('core.divulgacion_admin_index'))
         except Exception as e:
@@ -341,14 +352,18 @@ def divulgacion_admin_editar(pub_id):
     
     pub = Publicacion.query.get_or_404(pub_id)
     permisos_del_rol = current_permission_names()
-    rol_id_actual = current_role_id()
     usuario_id_actual = int(current_user.get_id())
     
     if not has_permission('editar_divulgaciones'):
         flash('Acceso denegado: No posee los privilegios para modificar esta publicación.', 'error')
         return redirect(url_for('core.divulgacion_admin_index'))
     
-    if pub.estado_publicacion == 'publicado' and 'aprobar_divulgaciones' not in permisos_del_rol and not is_superuser():
+    puede_aprobar = has_permission('aprobar_divulgaciones') or is_superuser()
+    puede_publicar = _puede_publicar(permisos_del_rol)
+    if pub.id_usuario != usuario_id_actual and not puede_aprobar:
+        abort(403)
+
+    if pub.estado_publicacion == 'publicado' and not puede_publicar:
         flash('No puedes modificar una publicación activa en la web.', 'error')
         return redirect(url_for('core.divulgacion_admin_index'))
 
@@ -377,17 +392,27 @@ def divulgacion_admin_editar(pub_id):
             pub.prioridad = form.prioridad.data if form.prioridad.data else 1
             pub.actualizado_en = datetime.utcnow()
 
-            if 'aprobar_divulgaciones' not in permisos_del_rol and not is_superuser():
+            if not puede_publicar:
                 pub.estado_publicacion = 'borrador'
             else:
                 pub.estado_publicacion = form.estado.data
+                pub.publicado_en = (
+                    datetime.utcnow()
+                    if pub.estado_publicacion == 'publicado'
+                    else None
+                )
 
+            registrar_accion(
+                'Divulgación', pub.id_publicacion, 'Modificar',
+                getattr(current_user, 'nombre_usuario', 'Usuario'),
+                detalle='Contenido de divulgación actualizado',
+                estado_nuevo=pub.estado_publicacion,
+            )
             db.session.commit()
             mensaje = f'Se actualizó la divulgación #{pub.id_publicacion}.'
             ServicioNotificacion.notificar_por_permiso('crear_divulgaciones', mensaje, emisor_id=current_user.id_usuario)
             ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Divulgación')
 
-            registrar_accion('Divulgación', pub.id_publicacion, 'Modificar', getattr(current_user, 'nombre_usuario', 'Usuario'), detalle=f'Actualizado ID: {pub.id_publicacion}', estado_nuevo=pub.estado_publicacion)
             flash('Publicación actualizada correctamente.', 'success')
             return redirect(url_for('core.divulgacion_admin_index'))
         except Exception as e:
@@ -403,26 +428,36 @@ def divulgacion_admin_eliminar(pub_id):
     verificar_permiso_dinamico('eliminar_divulgaciones')
     
     pub = Publicacion.query.get_or_404(pub_id)
-    permisos_del_rol = current_permission_names()
-    rol_id_actual = current_role_id()
     usuario_id_actual = int(current_user.get_id())
     
     if not has_permission('eliminar_divulgaciones'):
         flash('Acceso denegado: No posee la autoría para eliminar este expediente.', 'error')
         return redirect(url_for('core.divulgacion_admin_index'))
     
-    if pub.estado_publicacion == 'publicado' and 'aprobar_divulgaciones' not in permisos_del_rol and not is_superuser():
+    if (
+        pub.id_usuario != usuario_id_actual
+        and not has_permission('aprobar_divulgaciones')
+        and not is_superuser()
+    ):
+        abort(403)
+
+    if pub.estado_publicacion == 'publicado' and not has_permission('aprobar_divulgaciones') and not is_superuser():
         flash('No se permite la eliminación de un contenido activo en el portal.', 'error')
         return redirect(url_for('core.divulgacion_admin_index'))
 
     titulo_eliminado = pub.titulo_publicacion
+    registrar_accion(
+        'Divulgación', pub.id_publicacion, 'Eliminar',
+        getattr(current_user, 'nombre_usuario', 'Usuario'),
+        detalle='Contenido de divulgación eliminado',
+        estado_nuevo=pub.estado_publicacion,
+    )
     db.session.delete(pub)
     db.session.commit()
     mensaje = f"Se eliminó la divulgación '{titulo_eliminado[:35]}'."
     ServicioNotificacion.notificar_por_permiso('crear_divulgaciones', mensaje, emisor_id=current_user.id_usuario)
     ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Divulgación')
 
-    registrar_accion('Divulgación', pub_id, 'Eliminar', getattr(current_user, 'nombre_usuario', 'Usuario'), detalle=f'Eliminado permanentemente: {titulo_eliminado[:40]}...')
     flash('Publicación removida con éxito de la base de datos.', 'success')
     return redirect(url_for('core.divulgacion_admin_index'))
 
@@ -431,16 +466,23 @@ def divulgacion_admin_eliminar(pub_id):
 @login_required
 def divulgacion_admin_aprobar(pub_id):
     verificar_permiso_dinamico('aprobar_divulgaciones')
+    if not has_permission('publicar_divulgaciones') and not is_superuser():
+        abort(403)
     
     pub = Publicacion.query.get_or_404(pub_id)
     pub.estado_publicacion = 'publicado'
     pub.publicado_en = datetime.utcnow()
+    registrar_accion(
+        'Divulgación', pub.id_publicacion, 'ActualizarEstado',
+        getattr(current_user, 'nombre_usuario', 'Usuario'),
+        detalle='Contenido aprobado y publicado',
+        estado_nuevo='publicado',
+    )
     db.session.commit()
     mensaje = f"Se aprobó y publicó la divulgación '{pub.titulo_publicacion[:35]}'."
     ServicioNotificacion.notificar_por_permiso('aprobar_divulgaciones', mensaje, emisor_id=current_user.id_usuario)
     ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Divulgación')
 
-    registrar_accion('Divulgación', pub.id_publicacion, 'Modificar', getattr(current_user, 'nombre_usuario', 'Usuario'), detalle=f'Aprobada para la Web: {pub.titulo_publicacion[:40]}...', estado_nuevo='publicado')
     flash('Publicación aprobada y publicada exitosamente.', 'success')
     return redirect(url_for('core.divulgacion_admin_index'))
 
@@ -448,16 +490,21 @@ def divulgacion_admin_aprobar(pub_id):
 @core_bp.route('/admin/divulgacion/<int:pub_id>/despublicar', methods=['POST'])
 @login_required
 def divulgacion_admin_despublicar(pub_id):
-    verificar_permiso_dinamico('aprobar_divulgaciones')
+    verificar_permiso_dinamico('despublicar_divulgaciones')
     
     pub = Publicacion.query.get_or_404(pub_id)
     pub.estado_publicacion = 'borrador'
     pub.publicado_en = None
+    registrar_accion(
+        'Divulgación', pub.id_publicacion, 'ActualizarEstado',
+        getattr(current_user, 'nombre_usuario', 'Usuario'),
+        detalle='Contenido retirado de publicación',
+        estado_nuevo='borrador',
+    )
     db.session.commit()
     mensaje = f"Se retiró de publicación la divulgación '{pub.titulo_publicacion[:35]}'."
     ServicioNotificacion.notificar_por_permiso('aprobar_divulgaciones', mensaje, emisor_id=current_user.id_usuario)
     ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Divulgación')
 
-    registrar_accion('Divulgación', pub.id_publicacion, 'Modificar', getattr(current_user, 'nombre_usuario', 'Usuario'), detalle=f'Retirada de la web: {pub.titulo_publicacion[:40]}...', estado_nuevo='borrador')
     flash('El contenido ha sido retirado de la web pública y devuelto a borrador.', 'success')
     return redirect(url_for('core.divulgacion_admin_index'))

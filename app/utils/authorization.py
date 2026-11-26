@@ -191,7 +191,7 @@ def role_required(*role_names):
                     return f(*args, **kwargs)
 
             # Sin permiso: redirigir sin flash (para evitar mensajes confusos).
-            return redirect(url_for('dashboard'))
+            return redirect(url_for('dashboard.index'))
 
         return wrapped
     return decorator
@@ -220,7 +220,7 @@ def permission_required(*permission_names):
                     return f(*args, **kwargs)
 
             flash('No tiene permisos suficientes para acceder a esta sección.', 'error')
-            return redirect(url_for('dashboard'))
+            return redirect(url_for('dashboard.index'))
 
         return wrapped
     return decorator

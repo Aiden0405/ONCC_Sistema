@@ -22,7 +22,7 @@ La lógica de negocio vive en `app/blueprints/`, `app/models/`, `app/services/`,
 - `database/sql.sql`: esquema activo del proyecto.
 - `app/models/`: modelos ORM alineados con el esquema activo.
 - `app/blueprints/`: rutas y controladores por dominio.
-- `app/services/`: procesos reutilizables como sesión, notificación y auditoría.
+- `app/services/`: procesos reutilizables como sesión, notificación, auditoría e inventario.
 - `app/utils/`: utilidades comunes y decoradores.
 - `app/templates/`: HTML por módulo.
 - `app/static/`: CSS, JavaScript, imágenes y subidas.
@@ -32,7 +32,13 @@ La lógica de negocio vive en `app/blueprints/`, `app/models/`, `app/services/`,
 ### Servicios clave
 
 - `app/services/gestor_sesion.py`: encapsula el inicio y cierre de sesión con Flask-Login y la recuperación de contraseña.
+- `app/services/bitacora_service.py`: agrega eventos de auditoría a la sesión SQLAlchemy actual, sin confirmar por separado; los controladores y servicios registran el evento antes de confirmar el cambio de negocio.
+- `app/services/inventario_service.py`: valida y gestiona equipos y movimientos, incluida la bitácora de sus cambios.
 - `app/services/notificacion.py`: servicio de salida para publicar o disparar integraciones externas cuando una publicación pasa a estado publicado.
+
+La bitácora `BitacoraTransaccion` usa el bind `seguridad`, separado de la base de datos de negocio. Un `db.session.commit()` puede confirmar cambios en ambos binds, pero SQLAlchemy no garantiza que las confirmaciones de bases distintas sean atómicas: un fallo parcial puede dejar el cambio de negocio y su auditoría desincronizados. No se debe presentar la bitácora como inmutable ni como un registro exhaustivo; su cobertura depende de las operaciones instrumentadas.
+
+Actualmente no hay borrado automático ni una política de retención implementada. Por seguridad, los eventos existentes se conservan; antes de eliminar registros debe aprobarse una política institucional que defina plazos por categoría, respalde y archive los eventos y verifique la restauración. En particular, los fallos de autenticación pueden tener un plazo distinto al de cambios administrativos y de negocio.
 
 ### Dominios principales según la base de datos entregada
 
@@ -102,6 +108,13 @@ Relaciones principales:
 - `usuario.id_rol -> roles.id_rol`
 - `permiso.id_rol -> roles.id_rol`
 - `permiso.id_modulo -> modulos.id_modulo`
+
+### Reglas de autorización
+
+- Los roles son configurables; su ID no representa jerarquía. Al asignar roles o gestionar cuentas se comparan los permisos efectivos y los del rol base; un operador solo puede modificar matrices de roles dentro de su ámbito y no puede otorgar permisos de rol o excepciones individuales que no posee.
+- El superusuario es el único que puede crear el rol Administrador y conserva su acceso estructural; sus permisos no se editan desde la matriz.
+- Las excepciones individuales no pueden habilitar permisos fuera de los del operador. Para permisos de módulos con matriz, las acciones internas requieren el permiso de lectura correspondiente.
+- En divulgación, los borradores solo los puede editar o eliminar su autor, salvo aprobación o superusuario. Publicar requiere permisos de aprobación y publicación; retirar contenido requiere permiso de despublicación.
 
 ### Auditoría y portal
 

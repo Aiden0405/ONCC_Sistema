@@ -69,9 +69,7 @@
                             class="w-full border rounded-md p-2 text-sm bg-white border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:ring-2 focus:ring-green-500 outline-none {% if es_perfil or (usuario and usuario.id_usuario|int == current_user.id_usuario|int) %}bg-gray-50 dark:bg-gray-700/50 cursor-not-allowed text-gray-400 dark:text-gray-500{% endif %}">
                             <option value="" disabled {% if not usuario and not request.form.get('id_rol') %}selected{% endif %}>Seleccione nivel de acceso...</option>
                             {% for r in roles %}
-                            {% if current_user.id_rol|int == 1 or r.id_rol|int >= current_user.id_rol|int %}
                             <option value="{{ r.id_rol }}" {% if (usuario and usuario.id_rol == r.id_rol) or (request.form.get('id_rol')|int == r.id_rol) %}selected{% endif %}>{{ r.nombre_rol }}</option>
-                            {% endif %}
                             {% endfor %}
                         </select>
                         {% if (es_perfil or (usuario and usuario.id_usuario|int == current_user.id_usuario|int)) and usuario %}

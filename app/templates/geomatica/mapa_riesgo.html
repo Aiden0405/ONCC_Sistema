@@ -160,7 +160,7 @@
     function verImagenMapa(id, nombre) {
         Swal.fire({ title: 'Cargando...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
         fetch(`/geomatica/mapas/${id}`).then(res => res.json()).then(data => {
-            if(data.ruta_imagen_mapa) Swal.fire({ title: nombre, imageUrl: `/static/${data.ruta_imagen_mapa}`, width: 'auto', confirmButtonColor: '#16a34a', customClass: { image: 'rounded-lg' } });
+            if(data.ruta_imagen_mapa) Swal.fire({ title: nombre, imageUrl: data.ruta_imagen_mapa, width: 'auto', confirmButtonColor: '#16a34a', customClass: { image: 'rounded-lg' } });
             else Swal.fire('Error', 'Imagen no encontrada.', 'error');
         });
     }

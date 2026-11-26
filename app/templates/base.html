@@ -120,7 +120,7 @@
                 Principal</p>
 
             <!-- 🎯 Dashboard / Monitoreo General -->
-            <a href="{{ url_for('dashboard') }}"
+            <a href="{{ url_for('dashboard.index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['dashboard']) }}">
                 <i data-lucide="activity" class="mr-3 w-5 h-5 flex-shrink-0"></i>
                 <span class="sidebar-text whitespace-nowrap">Monitoreo General</span>
@@ -297,11 +297,14 @@
                 <i data-lucide="globe" class="mr-3 w-5 h-5 flex-shrink-0"></i>
                 <span class="sidebar-text whitespace-nowrap">Sitio Público</span>
             </a>
-            <a href="{{ url_for('auth.logout') }}"
-                class="w-full flex items-center px-4 py-2 text-sm font-medium text-red-500 hover:text-red-400 transition-colors">
-                <i data-lucide="log-out" class="mr-3 w-5 h-5 flex-shrink-0"></i>
-                <span class="sidebar-text whitespace-nowrap">Cerrar Sesión</span>
-            </a>
+            <form method="POST" action="{{ url_for('auth.logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit"
+                    class="w-full flex items-center px-4 py-2 text-sm font-medium text-red-500 hover:text-red-400 transition-colors">
+                    <i data-lucide="log-out" class="mr-3 w-5 h-5 flex-shrink-0"></i>
+                    <span class="sidebar-text whitespace-nowrap">Cerrar Sesión</span>
+                </button>
+            </form>
         </div>
     </aside>
 

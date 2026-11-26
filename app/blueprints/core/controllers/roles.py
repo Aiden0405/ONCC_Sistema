@@ -15,8 +15,19 @@ from app.models.usuario import Usuario
 from app.services.auditoria import registrar_accion
 from app.services.notificacion import ServicioNotificacion
 from app.constants import RBAC_MODULES
-from app.utils.authorization import current_role_id, is_superuser_role, verificar_permiso_dinamico
+from app.utils.authorization import (
+    has_permission,
+    is_superuser_role,
+    verificar_permiso_dinamico,
+)
 from app.utils.validation import normalize_text
+
+
+def _normalizar_nombre_rol(nombre):
+    nombre = normalize_text(nombre, min_length=3, max_length=80, field='El nombre del rol')
+    if is_superuser_role(nombre):
+        raise ValueError('Ese nombre está reservado para el rol superusuario.')
+    return nombre
 
 
 # =============================================================================
@@ -171,9 +182,13 @@ def rol_nuevo():
             flash('Nombre obligatorio.', 'error')
             return render_template('roles/formulario.html')
         try:
-            nombre = normalize_text(nombre, min_length=3, max_length=80, field='El nombre del rol')
+            nombre = _normalizar_nombre_rol(nombre)
         except ValueError as error:
             flash(str(error), 'error')
+            return render_template('roles/formulario.html')
+
+        if nombre.casefold() == 'administrador' and not is_superuser_role(current_user.rol):
+            flash('Solo el superusuario puede crear el rol Administrador.', 'error')
             return render_template('roles/formulario.html')
 
         if Role.query.filter(db.func.lower(Role.nombre_rol) == nombre.lower()).first():
@@ -184,7 +199,7 @@ def rol_nuevo():
         
         try:
             db.session.add(rol)
-            db.session.commit()
+            db.session.flush()
             if nombre.lower() == 'administrador':
                 permisos_admin = Permission.query.filter(
                     ~Permission.nombre_modulo.in_({
@@ -195,12 +210,20 @@ def rol_nuevo():
                 ).all()
                 for permiso in permisos_admin:
                     db.session.add(Permiso(id_rol=rol.id_rol, id_modulo=permiso.id_modulo))
-                db.session.commit()
+            registrar_accion(
+                'Roles', rol.id_rol, 'Crear', current_user.nombre_usuario,
+                detalle='Rol creado',
+            )
+            if nombre.lower() == 'administrador':
+                registrar_accion(
+                    'Roles', rol.id_rol, 'ActualizarPermisos', current_user.nombre_usuario,
+                    detalle='Permisos predeterminados asignados',
+                )
+            db.session.commit()
             mensaje = f"Se creó el rol institucional '{rol.nombre_rol}'."
             ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
             ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Seguridad')
 
-            registrar_accion('Roles', rol.id_rol, 'Crear', current_user.nombre_usuario, detalle=f'Creado rol {rol.nombre_rol}')
             if nombre.lower() == 'administrador':
                 flash('Rol Administrador registrado con sus permisos institucionales por defecto.', 'success')
             else:
@@ -229,12 +252,7 @@ def rol_editar(rol_id):
     if request.method == 'POST':
         nombre_anterior = rol.nombre_rol
         try:
-            nuevo_nombre = normalize_text(
-                request.form.get('nombre') or rol.nombre_rol,
-                min_length=3,
-                max_length=80,
-                field='El nombre del rol',
-            )
+            nuevo_nombre = _normalizar_nombre_rol(request.form.get('nombre') or rol.nombre_rol)
             conflicto = Role.query.filter(
                 db.func.lower(Role.nombre_rol) == nuevo_nombre.lower(),
                 Role.id_rol != rol.id_rol,
@@ -248,12 +266,16 @@ def rol_editar(rol_id):
             return render_template('roles/formulario.html', rol=rol)
         
         try:
+            if rol.nombre_rol != nombre_anterior:
+                registrar_accion(
+                    'Roles', rol.id_rol, 'Modificar', current_user.nombre_usuario,
+                    detalle='Nombre de rol actualizado',
+                )
             db.session.commit()
             mensaje = f"El rol '{nombre_anterior}' fue renombrado a '{rol.nombre_rol}'."
             ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
             ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Seguridad')
 
-            registrar_accion('Roles', rol.id_rol, 'Modificar', current_user.nombre_usuario, detalle=f'Actualizado rol {rol.nombre_rol}')
             flash('Nombre del rol actualizado con éxito.', 'success')
             return redirect(url_for('core.rol_index'))
         except Exception:
@@ -276,15 +298,21 @@ def rol_eliminar(rol_id):
         
     rol_id_temp = rol.id_rol
     rol_nombre_temp = rol.nombre_rol
+    if rol.usuarios:
+        flash('Reasigne los usuarios antes de eliminar este rol.', 'error')
+        return redirect(url_for('core.rol_index'))
     
     try:
+        registrar_accion(
+            'Roles', rol_id_temp, 'Eliminar', current_user.nombre_usuario,
+            detalle='Rol eliminado',
+        )
         db.session.delete(rol)
         db.session.commit()
         mensaje = f"El rol '{rol_nombre_temp}' fue eliminado del esquema de seguridad."
         ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
         ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Seguridad')
 
-        registrar_accion('Roles', rol_id_temp, 'Eliminar', current_user.nombre_usuario, detalle=f'Eliminado rol {rol_nombre_temp}')
         flash('Rol eliminado con éxito.', 'success')
         return redirect(url_for('core.rol_index'))
     except Exception:
@@ -316,10 +344,32 @@ def rol_gestionar_permisos(rol_id):
     ]
     
     if request.method == 'POST':
+        if not is_superuser_role(current_user.rol) and any(
+            not has_permission(permiso.nombre_modulo)
+            for permiso in rol.permissions
+        ):
+            abort(403)
+
         seleccion = {
             int(pid) for pid in request.form.getlist('permisos')
             if pid.isdigit()
         }
+        permisos_seleccionados = [
+            permiso for permiso in permisos
+            if permiso.id_modulo in seleccion
+        ]
+        if len(permisos_seleccionados) != len(seleccion):
+            flash('La selección contiene permisos inexistentes.', 'error')
+            return render_template(
+                'roles/permisos.html', rol=rol, permisos=permisos,
+                matriz=matriz, rol_raiz=rol_raiz,
+            )
+        if not is_superuser_role(current_user.rol):
+            if any(
+                not has_permission(permiso.nombre_modulo)
+                for permiso in permisos_seleccionados
+            ):
+                abort(403)
 
         for modulo in RBAC_MODULES.values():
             acciones = modulo['permissions']
@@ -342,12 +392,15 @@ def rol_gestionar_permisos(rol_id):
             for pid in seleccion:
                 db.session.add(Permiso(id_rol=rol.id_rol, id_modulo=pid))
             
+            registrar_accion(
+                'Roles', rol.id_rol, 'ActualizarPermisos', current_user.nombre_usuario,
+                detalle='Matriz de permisos del rol actualizada',
+            )
             db.session.commit()
             mensaje = f"Se actualizaron los permisos del rol '{rol.nombre_rol}'."
             ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
             ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Seguridad')
 
-            registrar_accion('Roles', rol.id_rol, 'ActualizarPermisos', current_user.nombre_usuario, detalle=f'Permisos actualizados para {rol.nombre_rol}: {sorted(seleccion)}')
             flash('Matriz de accesos actualizada con éxito.', 'success')
             return redirect(url_for('core.rol_index'))
             
@@ -376,6 +429,20 @@ def usuario_permiso_excepcion(usuario_id):
         return redirect(url_for('usuario.index'))
 
     permiso = Permission.query.get_or_404(permiso_id)
+    if (
+        efecto in {'conceder', 'quitar'}
+        and not is_superuser_role(current_user.rol)
+        and not has_permission(permiso.nombre_modulo)
+    ):
+        permiso_base = (
+            usuario.role
+            and permiso.nombre_modulo in {
+                item.nombre_modulo for item in usuario.role.permissions
+            }
+        )
+        if efecto == 'conceder' or (efecto == 'quitar' and permiso_base):
+            flash('No puede conceder un permiso que no posee.', 'error')
+            return redirect(url_for('core.usuario_index'))
     modulo_padre = next(
         (
             module for module in RBAC_MODULES.values()
@@ -400,17 +467,28 @@ def usuario_permiso_excepcion(usuario_id):
                 return redirect(url_for('usuario.index'))
     override = UserPermissionOverride.query.get((usuario.id_usuario, permiso.id_modulo))
     try:
+        hubo_cambio = True
         if efecto == 'quitar':
             if override:
                 db.session.delete(override)
+            else:
+                hubo_cambio = False
         elif override:
-            override.concedido = efecto == 'conceder'
+            nuevo_efecto = efecto == 'conceder'
+            hubo_cambio = override.concedido != nuevo_efecto
+            override.concedido = nuevo_efecto
         else:
             db.session.add(UserPermissionOverride(
                 id_usuario=usuario.id_usuario,
                 id_modulo=permiso.id_modulo,
                 concedido=efecto == 'conceder',
             ))
+        if hubo_cambio:
+            registrar_accion(
+                'Roles', usuario.id_usuario, 'ActualizarPermisos', current_user.nombre_usuario,
+                detalle=f'Excepción de permiso #{permiso.id_modulo} actualizada',
+                estado_nuevo=efecto,
+            )
         db.session.commit()
         flash('Excepción individual actualizada correctamente.', 'success')
     except Exception:
@@ -528,6 +606,10 @@ def permiso_editar(permiso_id):
         permiso.descripcion = descripcion_form
         
         try:
+            registrar_accion(
+                'Roles', permiso.id_modulo, 'Modificar', current_user.nombre_usuario,
+                detalle='Descripción de permiso actualizada',
+            )
             db.session.commit()
             flash('Privilegio actualizado con éxito en el catálogo.', 'success')
             return redirect(url_for('core.permiso_index'))

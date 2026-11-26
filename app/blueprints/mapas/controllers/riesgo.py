@@ -1,11 +1,13 @@
 import os
 import json
 import psycopg2
+import uuid
 from datetime import datetime
 import xml.etree.ElementTree as ET
-from flask import flash, redirect, jsonify, render_template, request, url_for, current_app, abort
+from flask import flash, redirect, jsonify, render_template, request, url_for, current_app, abort, send_from_directory
 from flask_login import current_user, login_required
-from werkzeug.utils import secure_filename
+from werkzeug.utils import safe_join, secure_filename
+from PIL import Image, UnidentifiedImageError
 from geoalchemy2.functions import ST_AsGeoJSON, ST_GeomFromGeoJSON
 from sqlalchemy.exc import IntegrityError, DataError, DatabaseError
 import kml2geojson
@@ -16,16 +18,74 @@ from app.models.geomatica import MapaRiesgo, ElementosMapaRiesgo, Simbologia
 from app.models.actividad import Actividad
 from app.models.esquema_activo import ComunidadActiva, ParroquiaActiva, MunicipioActivo, EstadoActivo
 from app.services.notificacion import ServicioNotificacion
+from app.services.bitacora_service import BitacoraService
 from app.utils.authorization import verificar_permiso_dinamico
 from app.services.reportes import respuesta_csv
 
 # VALIDACIÓN SEPARADA POR TIPO DE MÓDULO
-EXTENSIONES_MAPAS = {'png', 'jpg', 'jpeg', 'svg', 'webp', 'kml', 'geojson'}
+EXTENSIONES_MAPAS = {'png', 'jpg', 'jpeg', 'webp', 'kml', 'geojson'}
 EXTENSIONES_SIMBOLOS = {'png', 'jpg', 'jpeg', 'svg', 'webp'}
+MAX_TAMANO_MAPA = 5 * 1024 * 1024
 
 def archivo_permitido(filename, extensiones_validas):
     """ Verifica la extensión contra la lista específica que se le pase """
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in extensiones_validas
+
+
+def _validar_archivo_mapa(archivo):
+    nombre_seguro = secure_filename(archivo.filename or '')
+    if not nombre_seguro or not archivo_permitido(nombre_seguro, EXTENSIONES_MAPAS):
+        return None, 'Formato no soportado. Suba .kml, .geojson o una imagen PNG, JPG o WEBP.'
+
+    extension = nombre_seguro.rsplit('.', 1)[1].lower()
+    stream = archivo.stream
+    posicion_inicial = stream.tell()
+    stream.seek(0, os.SEEK_END)
+    tamano = stream.tell()
+    stream.seek(posicion_inicial)
+    if tamano > MAX_TAMANO_MAPA:
+        return None, 'El archivo no debe exceder los 5MB.'
+
+    try:
+        if extension in {'png', 'jpg', 'jpeg', 'webp'}:
+            formatos_esperados = {'png': 'PNG', 'jpg': 'JPEG', 'jpeg': 'JPEG', 'webp': 'WEBP'}
+            with Image.open(stream) as imagen:
+                if imagen.format != formatos_esperados[extension]:
+                    return None, 'El contenido del archivo no coincide con su extensión.'
+                imagen.verify()
+        elif extension == 'kml':
+            ET.parse(stream)
+        else:
+            datos = json.load(stream)
+            if not isinstance(datos, dict):
+                return None, 'El archivo GeoJSON no tiene un formato válido.'
+    except (ET.ParseError, json.JSONDecodeError, UnicodeDecodeError,
+            Image.DecompressionBombError, UnidentifiedImageError, OSError):
+        return None, 'El contenido del archivo no es válido para su formato.'
+    finally:
+        stream.seek(0)
+
+    return extension, None
+
+
+def _nombre_archivo_unico(extension):
+    return f'{uuid.uuid4().hex}.{extension}'
+
+
+def _resolver_archivo_mapa(ruta):
+    if ruta and ruta.startswith('privado/mapas/'):
+        directorio = os.path.join(current_app.instance_path, 'uploads')
+        ruta_relativa = ruta[len('privado/'):]
+    elif ruta and ruta.startswith('uploads/mapas/'):
+        directorio = current_app.static_folder
+        ruta_relativa = ruta
+    else:
+        return None, None
+
+    ruta_segura = safe_join(directorio, ruta_relativa)
+    if not ruta_segura:
+        return None, None
+    return directorio, ruta_segura
 
 
 def obtener_poligono_kml(filepath):
@@ -208,6 +268,10 @@ def crear_mapa():
         db.session.flush()
         
         id_recien_creado = nuevo_elemento.id_elemento
+        BitacoraService.registrar(
+            'geomatica', id_recien_creado, 'Crear', 'Registrado',
+            current_user.nombre_usuario, 'Elemento geográfico creado'
+        )
         
         mapa_padre = MapaRiesgo.query.get(id_mapa)
         if mapa_padre:
@@ -243,6 +307,15 @@ def procesar_archivo():
 
     es_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json
 
+    extension = None
+    if archivo and archivo.filename:
+        extension, error_archivo = _validar_archivo_mapa(archivo)
+        if error_archivo:
+            if es_ajax:
+                return jsonify({'status': 'error', 'message': error_archivo}), 400
+            flash(error_archivo, 'error')
+            return redirect(url_for('geomatica.carga_ssbc'))
+
     if not id_act_dinamico or not str(id_act_dinamico).isdigit():
         msg = 'Debe seleccionar una actividad válida de la lista.'
         if es_ajax:
@@ -264,29 +337,27 @@ def procesar_archivo():
         db.session.add(nuevo_mapa)
         db.session.flush()
 
-        if archivo and archivo.filename != '':
-            if not archivo_permitido(archivo.filename, EXTENSIONES_MAPAS):
-                db.session.rollback()
-                msg = 'Formato no soportado. Suba .kml, .geojson o una imagen válida.'
-                if es_ajax:
-                    return jsonify({'status': 'error', 'message': msg}), 400
-                flash(msg, 'error')
-                return redirect(url_for('geomatica.carga_ssbc'))
-
-            filename = secure_filename(archivo.filename)
-            extension = filename.rsplit('.', 1)[1].lower()
-
+        if extension:
+            filename = _nombre_archivo_unico(extension)
             if extension in ['kml', 'geojson']:
-                upload_folder = os.path.join(current_app.root_path, 'static', 'uploads', 'mapas', 'vectores') 
+                upload_folder = os.path.join(current_app.instance_path, 'uploads', 'mapas', 'vectores')
                 os.makedirs(upload_folder, exist_ok=True)
                 ruta_guardado = os.path.join(upload_folder, filename)
                 archivo.save(ruta_guardado)
 
-                nuevo_mapa.ruta_kml = f'uploads/mapas/vectores/{filename}' 
+                nuevo_mapa.ruta_kml = f'privado/mapas/vectores/{filename}'
                 
                 # Procesa y extrae la poligonal de la comunidad
                 extraer_y_procesar_vectores(ruta_guardado, nuevo_mapa)
 
+                BitacoraService.registrar(
+                    'geomatica', nuevo_mapa.id_mapa_riesgo, 'Crear', 'Registrado',
+                    current_user.nombre_usuario, 'Mapa de riesgo creado'
+                )
+                BitacoraService.registrar(
+                    'geomatica', nuevo_mapa.id_mapa_riesgo, 'CargarArchivo', None,
+                    current_user.nombre_usuario, f'Archivo vectorial cartográfico cargado ({extension})'
+                )
                 db.session.commit()
                 mensaje = f'Se procesó el mapa de riesgo #{nuevo_mapa.id_mapa_riesgo}.'
                 ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
@@ -306,13 +377,21 @@ def procesar_archivo():
                 flash(msg, 'success')
                 return redirect(url_destino)
 
-            elif extension in ['png', 'jpg', 'jpeg', 'svg', 'webp']:
-                upload_folder = os.path.join(current_app.root_path, 'static', 'uploads', 'mapas', 'imagenes')
+            elif extension in ['png', 'jpg', 'jpeg', 'webp']:
+                upload_folder = os.path.join(current_app.instance_path, 'uploads', 'mapas', 'imagenes')
                 os.makedirs(upload_folder, exist_ok=True)
                 ruta_guardado = os.path.join(upload_folder, filename)
                 archivo.save(ruta_guardado)
                 
-                nuevo_mapa.ruta_imagen_mapa = f'uploads/mapas/imagenes/{filename}'
+                nuevo_mapa.ruta_imagen_mapa = f'privado/mapas/imagenes/{filename}'
+                BitacoraService.registrar(
+                    'geomatica', nuevo_mapa.id_mapa_riesgo, 'Crear', 'Registrado',
+                    current_user.nombre_usuario, 'Mapa de riesgo creado'
+                )
+                BitacoraService.registrar(
+                    'geomatica', nuevo_mapa.id_mapa_riesgo, 'CargarArchivo', None,
+                    current_user.nombre_usuario, f'Imagen cartográfica cargada ({extension})'
+                )
                 db.session.commit()
                 mensaje = f'Se guardó la imagen del mapa de riesgo #{nuevo_mapa.id_mapa_riesgo}.'
                 ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
@@ -332,6 +411,10 @@ def procesar_archivo():
                 flash(msg, 'success')
                 return redirect(url_destino) 
         else:
+            BitacoraService.registrar(
+                'geomatica', nuevo_mapa.id_mapa_riesgo, 'Crear', 'Registrado',
+                current_user.nombre_usuario, 'Registro base de mapa de riesgo creado'
+            )
             db.session.commit()
             mensaje = f'Se registró la información base del mapa de riesgo #{nuevo_mapa.id_mapa_riesgo}.'
             ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
@@ -405,11 +488,48 @@ def obtener_mapa(mapa_id):
         'id': mapa.id_mapa_riesgo,
         'nombre': mapa.nombre,
         'descripcion': mapa.descripcion,
-        'ruta_kml': mapa.ruta_kml,
+        'ruta_kml': url_for(
+            'geomatica.archivo_mapa_riesgo', mapa_id=mapa.id_mapa_riesgo, tipo='vector'
+        ) if mapa.ruta_kml else None,
+        'ruta_imagen_mapa': url_for(
+            'geomatica.archivo_mapa_riesgo', mapa_id=mapa.id_mapa_riesgo, tipo='imagen'
+        ) if mapa.ruta_imagen_mapa else None,
         'poligonal_comunidad': poligonal_base,
         'limites_layout': mapa.limites_layout,  # <-- Solo las coordenadas del Bounding Box
         'elementos_riesgo': features           # <-- La lista de elementos dibujados
     }), 200
+
+
+@login_required
+def archivo_mapa_riesgo(mapa_id, tipo):
+    verificar_permiso_dinamico('ver_mapas_riesgo')
+    mapa = MapaRiesgo.query.get_or_404(mapa_id)
+    if tipo == 'imagen':
+        ruta = mapa.ruta_imagen_mapa
+        extensiones = {'png', 'jpg', 'jpeg', 'webp'}
+    elif tipo == 'vector':
+        ruta = mapa.ruta_kml
+        extensiones = {'kml', 'geojson'}
+    else:
+        abort(404)
+
+    directorio, ruta_segura = _resolver_archivo_mapa(ruta)
+    if not directorio or not ruta_segura or not os.path.isfile(ruta_segura):
+        abort(404)
+
+    nombre = os.path.basename(ruta_segura)
+    extension = nombre.rsplit('.', 1)[-1].lower() if '.' in nombre else ''
+    if extension not in extensiones:
+        abort(404)
+
+    ruta_relativa = os.path.relpath(ruta_segura, directorio)
+    return send_from_directory(
+        directorio,
+        ruta_relativa,
+        as_attachment=(tipo == 'vector'),
+        conditional=True,
+    )
+
 
 @login_required
 def actualizar_mapa(mapa_id):
@@ -438,6 +558,10 @@ def actualizar_mapa(mapa_id):
     if 'limites_layout' in datos:
         mapa.limites_layout = datos['limites_layout']
 
+    BitacoraService.registrar(
+        'geomatica', mapa.id_mapa_riesgo, 'Modificar', 'Actualizado',
+        current_user.nombre_usuario, 'Mapa de riesgo actualizado'
+    )
     db.session.commit()
     mensaje = f'Se actualizaron los límites del mapa de riesgo #{mapa_id}.'
     ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
@@ -455,6 +579,10 @@ def eliminar_mapa(mapa_id):
         ruta_kml_rollback = mapa.ruta_kml
         ruta_img_rollback = mapa.ruta_imagen_mapa
 
+        BitacoraService.registrar(
+            'geomatica', mapa.id_mapa_riesgo, 'Eliminar', None,
+            current_user.nombre_usuario, 'Mapa de riesgo eliminado'
+        )
         db.session.delete(mapa)
         db.session.commit()
         mensaje = f'Se eliminó el mapa de riesgo #{mapa_id}.'
@@ -463,14 +591,14 @@ def eliminar_mapa(mapa_id):
 
         # VALIDACIÓN: Se agregó manejo de errores al intentar borrar archivos del SO
         if ruta_kml_rollback:
-            path_kml = os.path.join(current_app.root_path, 'static', ruta_kml_rollback)
-            if os.path.exists(path_kml):
+            _, path_kml = _resolver_archivo_mapa(ruta_kml_rollback)
+            if path_kml and os.path.exists(path_kml):
                 try: os.remove(path_kml)
                 except OSError: pass
                 
         if ruta_img_rollback:
-            path_img = os.path.join(current_app.root_path, 'static', ruta_img_rollback)
-            if os.path.exists(path_img):
+            _, path_img = _resolver_archivo_mapa(ruta_img_rollback)
+            if path_img and os.path.exists(path_img):
                 try: os.remove(path_img)
                 except OSError: pass
 
@@ -570,6 +698,16 @@ def crear_simbologia():
             estilo_defecto=estilo_defecto
         )
         db.session.add(nuevo_simbolo)
+        db.session.flush()
+        BitacoraService.registrar(
+            'geomatica', nuevo_simbolo.id_simbologia, 'Crear', 'Registrado',
+            current_user.nombre_usuario, 'Símbolo cartográfico creado'
+        )
+        if archivo and archivo.filename:
+            BitacoraService.registrar(
+                'geomatica', nuevo_simbolo.id_simbologia, 'CargarArchivo', None,
+                current_user.nombre_usuario, 'Icono de simbología cargado'
+            )
         db.session.commit()
         mensaje = f'Se creó la simbología "{nuevo_simbolo.nombre_elemento}".'
         ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
@@ -606,6 +744,7 @@ def actualizar_simbologia(id_simbologia):
         
         estilo_defecto = datos.get('estilo_defecto', {})
         archivo = request.files.get('icono')
+        archivo_cargado = False
 
         if archivo and archivo.filename != '':
             # Usamos la lista de extensiones exclusiva para iconos de simbología
@@ -633,8 +772,18 @@ def actualizar_simbologia(id_simbologia):
 
             archivo.save(os.path.join(upload_folder, filename_unico))
             estilo_defecto['iconUrl'] = f'/static/uploads/simbologia/{filename_unico}'
+            archivo_cargado = True
 
         simbolo.estilo_defecto = estilo_defecto
+        BitacoraService.registrar(
+            'geomatica', simbolo.id_simbologia, 'Modificar', 'Actualizado',
+            current_user.nombre_usuario, 'Símbolo cartográfico actualizado'
+        )
+        if archivo_cargado:
+            BitacoraService.registrar(
+                'geomatica', simbolo.id_simbologia, 'CargarArchivo', None,
+                current_user.nombre_usuario, 'Icono de simbología reemplazado'
+            )
         db.session.commit()
         mensaje = f'Se actualizó la simbología "{simbolo.nombre_elemento}".'
         ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
@@ -657,6 +806,10 @@ def eliminar_simbologia(id_simbologia):
         nombre_eliminado = simbolo.nombre_elemento
         ruta_icono = simbolo.estilo_defecto.get('iconUrl') if isinstance(simbolo.estilo_defecto, dict) else None
 
+        BitacoraService.registrar(
+            'geomatica', simbolo.id_simbologia, 'Eliminar', None,
+            current_user.nombre_usuario, 'Símbolo cartográfico eliminado'
+        )
         db.session.delete(simbolo)
         db.session.commit()
         mensaje = f'Se eliminó la simbología "{nombre_eliminado}".'
@@ -743,6 +896,10 @@ def actualizar_elemento(id_elemento):
             cambios_realizados = True
             
         if cambios_realizados:
+            BitacoraService.registrar(
+                'geomatica', elemento.id_elemento, 'Modificar', 'Actualizado',
+                current_user.nombre_usuario, 'Elemento geográfico actualizado'
+            )
             db.session.commit()
             mensaje = f'Se actualizó el elemento geográfico #{id_elemento}.'
             ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
@@ -759,6 +916,10 @@ def eliminar_elemento(id_elemento):
     verificar_permiso_dinamico('eliminar_elementos_mapa')
     try:
         elemento = ElementosMapaRiesgo.query.get_or_404(id_elemento)
+        BitacoraService.registrar(
+            'geomatica', elemento.id_elemento, 'Eliminar', None,
+            current_user.nombre_usuario, 'Elemento geográfico eliminado'
+        )
         db.session.delete(elemento)
         db.session.commit()
         mensaje = f'Se eliminó el elemento geográfico #{id_elemento}.'

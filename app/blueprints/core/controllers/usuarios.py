@@ -18,8 +18,57 @@ from app.models.notificacion import Notificacion
 from app.models.password_reset import PasswordReset
 from app.services.auditoria import registrar_accion
 from app.services.notificacion import ServicioNotificacion
-from app.utils.authorization import current_role_id, has_permission, is_superuser, is_superuser_role, verificar_permiso_dinamico
+from app.utils.authorization import (
+    PERMISSION_FALLBACKS,
+    current_permission_names,
+    has_permission,
+    is_superuser,
+    is_superuser_role,
+    verificar_permiso_dinamico,
+)
 from app.utils.validation import parse_positive_int, validate_email, validate_new_password, validate_person_text
+
+
+def _permisos_del_rol(rol):
+    return {permiso.nombre_modulo for permiso in rol.permissions}
+
+
+def _expandir_permisos(permisos):
+    permisos = set(permisos)
+    for permiso, fallbacks in PERMISSION_FALLBACKS.items():
+        if permisos.intersection(fallbacks):
+            permisos.add(permiso)
+    return permisos
+
+
+def _rol_asignable(rol):
+    if not rol:
+        return False
+    if is_superuser():
+        return True
+    if is_superuser_role(rol.nombre_rol):
+        return False
+    permisos_operador = _expandir_permisos(current_permission_names())
+    return _expandir_permisos(_permisos_del_rol(rol)).issubset(permisos_operador)
+
+
+def _roles_asignables():
+    roles = Role.query.order_by(Role.id_rol).all()
+    return [rol for rol in roles if _rol_asignable(rol)]
+
+
+def _usuario_gestionable(usuario):
+    if is_superuser():
+        return True
+    if is_superuser_role(usuario.rol):
+        return False
+    permisos_operador = _expandir_permisos(current_permission_names())
+    permisos_usuario = _expandir_permisos(usuario.permission_names)
+    if usuario.role:
+        permisos_usuario.update(
+            _expandir_permisos(_permisos_del_rol(usuario.role))
+        )
+    return permisos_usuario.issubset(permisos_operador)
 
 
 @core_bp.route('/admin/usuarios/')
@@ -28,6 +77,10 @@ def usuario_index():
     verificar_permiso_dinamico('ver_usuarios')
     usuarios = Usuario.query.order_by(Usuario.nombre_usuario).all()
     roles = Role.query.order_by(Role.id_rol).all()
+    usuarios_gestionables = {
+        usuario.id_usuario for usuario in usuarios
+        if _usuario_gestionable(usuario)
+    }
     
     permisos = Permission.query.order_by(Permission.nombre_modulo).all()
     permisos_por_nombre = {permiso.nombre_modulo: permiso for permiso in permisos}
@@ -58,6 +111,7 @@ def usuario_index():
         'usuarios/index.html',
         whitespaces=True,
         usuarios=usuarios,
+        usuarios_gestionables=usuarios_gestionables,
         roles=roles,
         permisos=permisos,
         permisos_por_modulo=permisos_por_modulo,
@@ -163,7 +217,7 @@ def usuario_nuevo():
 
         if not nombre or not correo or not password or not id_rol_form:
             flash('Nombre, correo, rol y contraseña son obligatorios.', 'error')
-            roles = Role.query.order_by(Role.id_rol).all()
+            roles = _roles_asignables()
             return render_template('usuarios/formulario.html', roles=roles)
             
         try:
@@ -175,19 +229,19 @@ def usuario_nuevo():
             rol_destino = parse_positive_int(id_rol_form, field='El rol')
         except ValueError as error:
             flash(str(error), 'error')
-            roles = Role.query.order_by(Role.id_rol).all()
+            roles = _roles_asignables()
             return render_template('usuarios/formulario.html', roles=roles)
 
-        rol_creador = current_role_id()
-        
-        if not is_superuser_role(current_user.rol) and rol_destino <= rol_creador:
-            flash('Acceso denegado: No posee el rango jerárquico para asignar este nivel de privilegio.', 'error')
-            return redirect(url_for('core.usuario_index'))
+        rol_objetivo = Role.query.get(rol_destino)
+        if not _rol_asignable(rol_objetivo):
+            flash('No puede asignar un rol con permisos que no posee.', 'error')
+            roles = _roles_asignables()
+            return render_template('usuarios/formulario.html', roles=roles)
 
         existe = Usuario.query.filter_by(correo=correo).first()
         if existe:
             flash('Ya existe un usuario con ese correo.', 'error')
-            roles = Role.query.order_by(Role.id_rol).all()
+            roles = _roles_asignables()
             return render_template('usuarios/formulario.html', roles=roles)
 
         bool_estatus = (estatus_form == '1') if estatus_form is not None else True
@@ -201,17 +255,26 @@ def usuario_nuevo():
         nuevo_usuario.set_password(password)
 
         db.session.add(nuevo_usuario)
+        db.session.flush()
+        registrar_accion(
+            'Usuarios', nuevo_usuario.id_usuario, 'Crear', current_user.nombre_usuario,
+            detalle='Cuenta de usuario creada',
+            estado_nuevo='Activo' if nuevo_usuario.estatus else 'Inactivo',
+        )
+        registrar_accion(
+            'Usuarios', nuevo_usuario.id_usuario, 'ActualizarPermisos', current_user.nombre_usuario,
+            detalle='Rol inicial asignado',
+            estado_nuevo=f'Rol {rol_destino}',
+        )
         db.session.commit()
         mensaje = f"Se registró al nuevo usuario {nuevo_usuario.nombre_usuario}."
         ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
         ServicioNotificacion.crear_aviso(id_usuario=nuevo_usuario.id_usuario, mensaje=mensaje, categoria='Usuarios')
 
-        registrar_accion('Usuarios', nuevo_usuario.id_usuario, 'Crear', current_user.nombre_usuario, detalle=f'Creado usuario {correo}', estado_nuevo=nuevo_usuario.rol)
-
         flash('Usuario creado correctamente.', 'success')
         return redirect(url_for('core.usuario_index'))
 
-    roles = Role.query.order_by(Role.id_rol).all()
+    roles = _roles_asignables()
     return render_template('usuarios/formulario.html', roles=roles)
 
 
@@ -222,22 +285,18 @@ def usuario_editar(usuario_id):
     
     usuario = Usuario.query.get_or_404(usuario_id)
 
-    if current_role_id() != 1 and usuario.id_usuario == current_user.id_usuario:
+    if not is_superuser() and usuario.id_usuario == current_user.id_usuario:
         flash('Para modificar sus datos personales, utilice el módulo dedicado "Mi Perfil".', 'error')
         return redirect(url_for('core.usuario_index'))
 
-    rol_operador = current_role_id()
-    rol_objetivo = int(usuario.id_rol)
-
-    if not is_superuser_role(current_user.rol):
-        if rol_operador == 2 and rol_objetivo == 1:
-            flash('No tiene jerarquía para modificar los datos de un Superusuario.', 'error')
-            abort(403)
-        elif rol_operador == 3 and rol_objetivo < 3:
-            flash('No tiene jerarquía para modificar los datos de este usuario.', 'error')
-            abort(403)
+    if not _usuario_gestionable(usuario):
+        abort(403)
 
     if request.method == 'POST':
+        rol_anterior = usuario.id_rol
+        estado_anterior = usuario.estatus
+        nombre_anterior = usuario.nombre_usuario
+        credencial_actualizada = False
         nombre = (request.form.get('nombre_usuario') or '').strip()
         id_rol_form = request.form.get('id_rol')
         estatus_form = request.form.get('estatus')
@@ -248,10 +307,11 @@ def usuario_editar(usuario_id):
             except ValueError as error:
                 flash(str(error), 'error')
                 return redirect(url_for('core.usuario_index'))
-            if rol_operador != 1 and rol_destino < rol_operador:
-                flash('No puede asignar un nivel de privilegio superior al suyo.', 'error')
+            rol_objetivo = Role.query.get(rol_destino)
+            if not _rol_asignable(rol_objetivo):
+                flash('No puede asignar un rol con permisos que no posee.', 'error')
                 return redirect(url_for('core.usuario_index'))
-            usuario.id_rol = rol_destino
+            usuario.id_rol = rol_objetivo.id_rol
 
         if estatus_form is not None and usuario.id_usuario != current_user.id_usuario:
             usuario.estatus = (estatus_form == '1')
@@ -271,19 +331,39 @@ def usuario_editar(usuario_id):
                 flash(str(error), 'error')
                 return redirect(url_for('core.usuario_index'))
             usuario.set_password(nueva_pass)
+            credencial_actualizada = True
 
+        if usuario.nombre_usuario != nombre_anterior:
+            registrar_accion(
+                'Usuarios', usuario.id_usuario, 'Modificar', current_user.nombre_usuario,
+                detalle='Nombre de cuenta actualizado',
+            )
+        if usuario.id_rol != rol_anterior:
+            registrar_accion(
+                'Usuarios', usuario.id_usuario, 'ActualizarPermisos', current_user.nombre_usuario,
+                detalle='Rol de cuenta actualizado',
+                estado_nuevo=f'Rol {usuario.id_rol}',
+            )
+        if usuario.estatus != estado_anterior:
+            registrar_accion(
+                'Usuarios', usuario.id_usuario, 'ActualizarEstado', current_user.nombre_usuario,
+                detalle='Estado de cuenta actualizado',
+                estado_nuevo='Activo' if usuario.estatus else 'Inactivo',
+            )
+        if credencial_actualizada:
+            registrar_accion(
+                'Usuarios', usuario.id_usuario, 'CambiarCredencial', current_user.nombre_usuario,
+                detalle='Credencial actualizada',
+            )
         db.session.commit()
         mensaje = f"Tu perfil fue actualizado por {current_user.nombre_usuario}."
         ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', f'Se actualizó el usuario {usuario.nombre_usuario}.', emisor_id=current_user.id_usuario)
         ServicioNotificacion.crear_aviso(id_usuario=usuario.id_usuario, mensaje=mensaje, categoria='Usuarios')
         
-        user_correo = getattr(usuario, 'correo', usuario.nombre_usuario)
-        registrar_accion('Usuarios', usuario.id_usuario, 'Modificar', current_user.nombre_usuario, detalle=f'Editado usuario {user_correo}', estado_nuevo=usuario.rol)
-
         flash('Usuario actualizado correctamente.', 'success')
         return redirect(url_for('core.usuario_index'))
 
-    roles = Role.query.order_by(Role.id_rol).all()
+    roles = _roles_asignables()
     return render_template('usuarios/formulario.html', usuario=usuario, roles=roles)
 
 
@@ -298,28 +378,21 @@ def usuario_eliminar(usuario_id):
         flash('No puede eliminar su propio usuario mientras esté autenticado en el sistema.', 'error')
         return redirect(url_for('core.usuario_index'))
 
-    rol_operador = current_role_id()
-    rol_objetivo = int(usuario.id_rol)
+    if not _usuario_gestionable(usuario):
+        abort(403)
 
-    if not is_superuser_role(current_user.rol):
-        if rol_operador == 2 and rol_objetivo == 1:
-            flash('Acceso denegado: No posee la jerarquía para eliminar a un Superusuario.', 'error')
-            return redirect(url_for('core.usuario_index'))
-        elif rol_operador == 3 and rol_objetivo < 3:
-            flash('Acceso denegado: No posee la jerarquía para eliminar a este usuario.', 'error')
-            return redirect(url_for('core.usuario_index'))
-
-    user_correo = getattr(usuario, 'correo', usuario.nombre_usuario)
-    nombre_eliminado = usuario.nombre_usuario
+    usuario_id = usuario.id_usuario
 
     Notificacion.query.filter_by(id_usuario=usuario.id_usuario).delete(synchronize_session=False)
     PasswordReset.query.filter_by(user_id=usuario.id_usuario).delete(synchronize_session=False)
+    registrar_accion(
+        'Usuarios', usuario_id, 'Eliminar', current_user.nombre_usuario,
+        detalle='Cuenta de usuario eliminada',
+    )
     db.session.delete(usuario)
     db.session.commit()
-    mensaje = f"Se eliminó la cuenta de {nombre_eliminado}."
+    mensaje = f"Se eliminó la cuenta #{usuario_id}."
     ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
-    
-    registrar_accion('Usuarios', usuario_id, 'Eliminar', current_user.nombre_usuario, detalle=f'Eliminado usuario {user_correo}')
 
     flash('Usuario eliminado correctamente.', 'success')
     return redirect(url_for('core.usuario_index'))
@@ -330,6 +403,7 @@ def usuario_eliminar(usuario_id):
 def usuario_perfil():
     usuario = Usuario.query.get_or_404(current_user.id_usuario)
     if request.method == 'POST':
+        nombre_anterior = usuario.nombre_usuario
         nombre = (request.form.get('nombre_usuario') or usuario.nombre_usuario).strip()
         try:
             usuario.nombre_usuario = validate_person_text(nombre, field='El nombre')
@@ -338,6 +412,7 @@ def usuario_perfil():
             return redirect(url_for('core.usuario_index'))
 
         nueva_pass = request.form.get('password') or ''
+        credencial_actualizada = bool(nueva_pass)
         if nueva_pass:
             try:
                 validate_new_password(nueva_pass)
@@ -346,9 +421,18 @@ def usuario_perfil():
                 return redirect(url_for('core.usuario_index'))
             usuario.set_password(nueva_pass)
 
+        if usuario.nombre_usuario != nombre_anterior:
+            registrar_accion(
+                'Usuarios', usuario.id_usuario, 'Modificar', usuario.nombre_usuario,
+                detalle='Nombre de perfil actualizado',
+            )
+        if credencial_actualizada:
+            registrar_accion(
+                'Usuarios', usuario.id_usuario, 'CambiarCredencial', usuario.nombre_usuario,
+                detalle='Credencial actualizada',
+            )
         db.session.add(usuario)
         db.session.commit()
-        registrar_accion('Usuarios', usuario.id_usuario, 'ModificarPerfil', usuario.nombre_usuario, detalle='Actualizó perfil propio')
         flash('Perfil actualizado correctamente.', 'success')
         return redirect(url_for('core.usuario_index'))
 

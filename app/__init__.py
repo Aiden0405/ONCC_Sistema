@@ -1,16 +1,14 @@
-from collections import Counter
 from datetime import datetime
 import logging
 import os
 from logging.handlers import RotatingFileHandler
 
-from flask import Flask, render_template, session
+from flask import Flask, render_template
 from flask_login import LoginManager, login_required
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf import CSRFProtect
 from flask_mail import Mail 
-from sqlalchemy import or_
 
 from config import Config
 
@@ -28,6 +26,8 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
     app.config.setdefault('MAX_CONTENT_LENGTH', 10 * 1024 * 1024)
+    from app.utils.timezone import format_datetime_local
+    app.jinja_env.filters['local_datetime'] = format_datetime_local
 
     # 🌟 CONFIGURACIÓN CON MAILTRAP PARA DESARROLLO (SIN BLOQUEOS)
     app.config['MAIL_SERVER'] = 'sandbox.smtp.mailtrap.io'
@@ -74,6 +74,7 @@ def create_app(config_class=Config):
     from app.blueprints.mapas import mapas_bp
     from app.blueprints.monitoreo import monitoreo_bp
     from app.blueprints.geografia import geografia_bp
+    from app.controllers.dashboard_controller import dashboard_bp
 
     app.register_blueprint(core_bp)
     app.register_blueprint(comunitario_bp)
@@ -81,6 +82,7 @@ def create_app(config_class=Config):
     app.register_blueprint(monitoreo_bp)
     app.register_blueprint(logistica_bp)
     app.register_blueprint(geografia_bp)
+    app.register_blueprint(dashboard_bp)
 
     with app.app_context():
         from app.models.actividad import Actividad  # noqa: F401
@@ -175,6 +177,7 @@ def create_app(config_class=Config):
     from app.blueprints.mapas.controllers.riesgo import procesar_archivo as mapas_procesar_archivo
     from app.blueprints.mapas.controllers.riesgo import actualizar_elemento
     from app.blueprints.mapas.controllers.riesgo import eliminar_elemento
+    from app.blueprints.mapas.controllers.riesgo import archivo_mapa_riesgo
 
     # 🌦️ NUEVOS CONTROLADORES CLIMÁTICOS
     # Asegúrate de guardar el controlador generado previamente en app/blueprints/mapas/controllers/climaticos.py
@@ -208,7 +211,7 @@ def create_app(config_class=Config):
     app.add_url_rule('/servicios', endpoint='public.servicios', view_func=core_servicios)
     app.add_url_rule('/contacto', endpoint='public.contacto', view_func=core_contacto)
     app.add_url_rule('/auth/login', endpoint='auth.login', view_func=core_login, methods=['GET', 'POST'])
-    app.add_url_rule('/auth/logout', endpoint='auth.logout', view_func=core_logout)
+    app.add_url_rule('/auth/logout', endpoint='auth.logout', view_func=core_logout, methods=['POST'])
     app.add_url_rule('/auth/recuperar', endpoint='auth.recuperar_contrasena', view_func=core_recuperar, methods=['GET', 'POST'])
 
     from app.blueprints.core.controllers.auth import restablecer_contrasena as core_restablecer
@@ -216,7 +219,7 @@ def create_app(config_class=Config):
 
     app.add_url_rule('/formaciones', endpoint='formacion.index', view_func=comunitario_formaciones_index)
     app.add_url_rule('/formaciones/nuevo', endpoint='formacion.nuevo', view_func=formacion_nuevo, methods=['GET', 'POST'])
-    app.add_url_rule('/formaciones/<int:formacion_id>/estado', endpoint='formacion.cambiar_estado', view_func=formacion_cambiar_estado, methods=['POST'])
+    app.add_url_rule('/formaciones/<int:id_formacion>/estado', endpoint='formacion.cambiar_estado', view_func=formacion_cambiar_estado, methods=['POST'])
 
     app.add_url_rule('/admin/usuarios/', endpoint='usuario.index', view_func=core_usuario_index)
     app.add_url_rule('/admin/usuarios/nuevo', endpoint='usuario.nuevo', view_func=core_usuario_nuevo, methods=['GET', 'POST'])
@@ -278,6 +281,7 @@ def create_app(config_class=Config):
     app.add_url_rule('/geomatica/mapas', endpoint='geomatica.obtener_todos_mapas', view_func=obtener_todos_mapas, methods=['GET'])
     app.add_url_rule('/geomatica/crear_mapa', endpoint='geomatica.crear_mapa', view_func=mapas_crear_mapa, methods=['POST'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>', endpoint='geomatica.obtener_mapa', view_func=mapas_obtener_mapa, methods=['GET'])
+    app.add_url_rule('/geomatica/mapas/<int:mapa_id>/archivo/<tipo>', endpoint='geomatica.archivo_mapa_riesgo', view_func=archivo_mapa_riesgo, methods=['GET'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>', endpoint='geomatica.actualizar_mapa', view_func=mapas_actualizar_mapa, methods=['PUT'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>', endpoint='geomatica.eliminar_mapa', view_func=mapas_eliminar_mapa, methods=['DELETE'])    
     app.add_url_rule('/geomatica/elementos/<int:id_elemento>', endpoint='geomatica.actualizar_elemento', view_func=actualizar_elemento, methods=['PUT'])
@@ -313,87 +317,6 @@ def create_app(config_class=Config):
         app_cli.register_cli_commands(app)
     except Exception:
         pass
-
-    # ==============================================================
-    # RUTA DEL DASHBOARD / MONITOREO GENERAL (CORREGIDA)
-    # ==============================================================
-    @app.route('/sistema')
-    @app.route('/dashboard')
-    @app.route('/monitoreo')
-    @login_required
-    def dashboard():
-        from app.models.actividad import Actividad
-        from app.models.divulgacion import Publicacion
-        from app.models.geomatica import MapaRiesgo
-        from app.models.inventario import InventarioEquipo
-        from app.models.esquema_activo import FormacionActiva
-        from flask_login import current_user
-        from app.utils.authorization import has_full_access_role, has_permission
-
-        alcance_global = has_full_access_role(current_user.rol)
-        if alcance_global:
-            actividades_query = Actividad.query
-            publicaciones_query = Publicacion.query
-            formaciones_query = FormacionActiva.query
-            mapas_query = MapaRiesgo.query
-            inventario_query = InventarioEquipo.query
-        else:
-            usuario_id = current_user.id_usuario
-            actividades_query = Actividad.query.filter(Actividad.id_usuario == usuario_id)
-            publicaciones_query = Publicacion.query.filter(Publicacion.id_usuario == usuario_id)
-            actividad_ids = actividades_query.with_entities(Actividad.id_actividad).scalar_subquery()
-            formaciones_query = FormacionActiva.query.filter(FormacionActiva.id_actividad.in_(actividad_ids))
-            mapas_query = MapaRiesgo.query.filter(MapaRiesgo.id_actividad.in_(actividad_ids))
-            # Inventario no tiene FK de propietario; solo se muestran equipos
-            # cuyo responsable coincide con el usuario conectado.
-            responsable = (current_user.nombre_usuario or '').strip()
-            inventario_query = InventarioEquipo.query.filter(
-                or_(
-                    InventarioEquipo.responsable.ilike(f'%{responsable}%'),
-                    InventarioEquipo.responsable.ilike(f'%{current_user.correo}%'),
-                )
-            )
-
-        actividades = actividades_query.order_by(
-            Actividad.fecha_actividad.desc(), Actividad.id_actividad.desc()
-        ).limit(5).all()
-        total_actividades = actividades_query.count()
-
-        mapa_estados = [
-            {'nombre': 'Lara', 'lat': 10.073, 'lng': -69.322, 'color': '#16a34a', 'conteo': 0},
-            {'nombre': 'Yaracuy', 'lat': 10.339, 'lng': -68.745, 'color': '#3b82f6', 'conteo': 0},
-            {'nombre': 'Falcón', 'lat': 11.062, 'lng': -69.681, 'color': '#f59e0b', 'conteo': 0},
-        ]
-
-        modulos_operativos = {
-            'inventario': inventario_query.count(),
-            'mapas': mapas_query.count(),
-            'actividades': total_actividades,
-            'divulgacion': publicaciones_query.count(),
-            'divulgacion_publicadas': publicaciones_query.filter_by(estado_publicacion='publicado').count(),
-            'divulgacion_borradores': publicaciones_query.filter_by(estado_publicacion='borrador').count(),
-            'comunidades': 0,
-            'formaciones': formaciones_query.filter(FormacionActiva.tipo_actividad == 'FORMACION').count(),
-            'sensibilizaciones': formaciones_query.filter(FormacionActiva.tipo_actividad == 'SENSIBILIZACION').count(),
-        }
-
-        resumen = {
-            'inventario': modulos_operativos['inventario'],
-            'mapas': modulos_operativos['mapas'],
-            'formaciones': modulos_operativos['formaciones'],
-            'sensibilizaciones': modulos_operativos['sensibilizaciones'],
-            'divulgacion': modulos_operativos['divulgacion'],
-        }
-
-        return render_template(
-            'dashboard.html',
-            resumen=resumen,
-            comunidades=[],
-            actividades_recientes=actividades,
-            mapa_estados=mapa_estados,
-            modulos_operativos=modulos_operativos,
-            alcance_global=alcance_global,
-        )
 
     @app.template_filter('tiempo_atras')
     def tiempo_atras_filter(fecha):
