@@ -1,4 +1,6 @@
 import io
+import re
+import unicodedata
 from datetime import datetime
 from reportlab.lib.pagesizes import letter, landscape
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
@@ -7,14 +9,22 @@ from reportlab.lib import colors
 
 from flask import current_app, flash, redirect, render_template, request, url_for, abort, Response
 from flask_login import current_user, login_required
+from sqlalchemy import or_
 
 from app import db
 from app.blueprints.core import core_bp
-from app.models.role import Permission, Role, Permiso, UserPermissionOverride
+from app.models.role import (
+    ModuloPermiso,
+    ModuloSistema,
+    Permission,
+    Role,
+    Permiso,
+    UserPermissionOverride,
+)
 from app.models.usuario import Usuario
 from app.services.auditoria import registrar_accion
 from app.services.notificacion import ServicioNotificacion
-from app.constants import RBAC_MODULES
+from app.constants import KNOWN_PERMISSION_SLUGS, LEGACY_PERMISSION_NAMES, RBAC_MODULES
 from app.utils.authorization import (
     has_permission,
     is_superuser_role,
@@ -22,12 +32,51 @@ from app.utils.authorization import (
 )
 from app.utils.validation import normalize_text
 
+ACCIONES_PERMISO = {
+    'leer', 'crear', 'actualizar', 'eliminar', 'reportes',
+    'aprobar', 'publicar', 'retirar', 'cambiar_estado',
+    'asignar', 'otra',
+}
+
 
 def _normalizar_nombre_rol(nombre):
     nombre = normalize_text(nombre, min_length=3, max_length=80, field='El nombre del rol')
     if is_superuser_role(nombre):
         raise ValueError('Ese nombre está reservado para el rol superusuario.')
     return nombre
+
+
+def _normalizar_codigo_permiso(codigo):
+    codigo = (codigo or '').strip().lower()
+    if not re.fullmatch(r'[a-z][a-z0-9_]{2,79}', codigo):
+        raise ValueError(
+            'Use un código de 3 a 80 caracteres: letras minúsculas, números y guion bajo.'
+        )
+    if codigo in LEGACY_PERMISSION_NAMES:
+        raise ValueError('Ese código está reservado para compatibilidad.')
+    return codigo
+
+
+def _permiso_sistema(nombre_permiso):
+    return nombre_permiso in KNOWN_PERMISSION_SLUGS or nombre_permiso in LEGACY_PERMISSION_NAMES
+
+
+def _crear_clave_modulo(nombre):
+    normalizado = unicodedata.normalize('NFKD', nombre)
+    normalizado = normalizado.encode('ascii', 'ignore').decode('ascii').lower()
+    clave = re.sub(r'[^a-z0-9]+', '_', normalizado).strip('_')
+    if not clave or len(clave) > 80:
+        raise ValueError('El nombre debe producir un identificador válido de hasta 80 caracteres.')
+    return clave
+
+
+def _validar_descripcion(descripcion, requerido=True):
+    descripcion = (descripcion or '').strip()
+    if requerido and not descripcion:
+        raise ValueError('La descripción es obligatoria.')
+    if len(descripcion) > 500:
+        raise ValueError('La descripción no puede superar los 500 caracteres.')
+    return descripcion
 
 
 # =============================================================================
@@ -333,15 +382,41 @@ def rol_gestionar_permisos(rol_id):
         abort(403)
         
     permisos = Permission.query.order_by(Permission.nombre_modulo).all()
-    permisos_por_nombre = {permiso.nombre_modulo: permiso for permiso in permisos}
-    matriz = [
-        (clave, modulo, [
-            (accion, permisos_por_nombre.get(slug))
-            for accion, slug in modulo['permissions'].items()
-            if permisos_por_nombre.get(slug)
-        ])
-        for clave, modulo in RBAC_MODULES.items()
+    permisos_por_id = {permiso.id_modulo: permiso for permiso in permisos}
+    modulos = ModuloSistema.query.order_by(ModuloSistema.nombre).all()
+    relaciones_modulo_permiso = ModuloPermiso.query.all()
+    acciones_por_modulo = {modulo.id_modulo_sistema: [] for modulo in modulos}
+    permisos_en_modulos = set()
+    for relacion in relaciones_modulo_permiso:
+        permiso = permisos_por_id.get(relacion.id_modulo)
+        if permiso and relacion.id_modulo_sistema in acciones_por_modulo:
+            acciones_por_modulo[relacion.id_modulo_sistema].append(
+                (relacion.accion, permiso)
+            )
+            permisos_en_modulos.add(permiso.id_modulo)
+
+    matriz = []
+    for modulo in modulos:
+        matriz.append((
+            modulo.clave,
+            {'label': modulo.nombre},
+            sorted(
+                acciones_por_modulo[modulo.id_modulo_sistema],
+                key=lambda item: (item[0] != 'leer', item[0], item[1].nombre_modulo),
+            ),
+        ))
+
+    permisos_personalizados = [
+        permiso for permiso in permisos
+        if permiso.id_modulo not in permisos_en_modulos
+        and permiso.nombre_modulo not in LEGACY_PERMISSION_NAMES
     ]
+    if permisos_personalizados:
+        matriz.append((
+            'sin_modulo',
+            {'label': 'Permisos sin módulo'},
+            [('personalizado', permiso) for permiso in permisos_personalizados],
+        ))
     
     if request.method == 'POST':
         if not is_superuser_role(current_user.rol) and any(
@@ -371,18 +446,21 @@ def rol_gestionar_permisos(rol_id):
             ):
                 abort(403)
 
-        for modulo in RBAC_MODULES.values():
-            acciones = modulo['permissions']
-            permiso_leer = permisos_por_nombre.get(acciones['leer'])
+        for modulo in modulos:
+            acciones = acciones_por_modulo[modulo.id_modulo_sistema]
+            permiso_leer = next(
+                (permiso for accion, permiso in acciones if accion == 'leer'),
+                None,
+            )
             acciones_internas = [
-                permisos_por_nombre[nombre].id_modulo
-                for accion, nombre in acciones.items()
-                if accion != 'leer' and nombre in permisos_por_nombre
+                permiso.id_modulo
+                for accion, permiso in acciones
+                if accion != 'leer'
             ]
             if any(permiso_id in seleccion for permiso_id in acciones_internas):
                 if not permiso_leer or permiso_leer.id_modulo not in seleccion:
                     flash(
-                        f"En el módulo '{modulo['label']}' debe seleccionar primero 'Leer' para asignar acciones internas.",
+                        f"En el módulo '{modulo.nombre}' debe seleccionar primero 'Leer / Acceso' para asignar acciones.",
                         'error',
                     )
                     return render_template('roles/permisos.html', rol=rol, permisos=permisos, matriz=matriz)
@@ -499,7 +577,139 @@ def usuario_permiso_excepcion(usuario_id):
 
 
 # =============================================================================
-#  RUTAS DEL CATÁLOGO DE PERMISOS ATÓMICOS 
+#  CATÁLOGO DE MÓDULOS DEL SISTEMA
+# =============================================================================
+
+@core_bp.route('/admin/modulos/')
+@login_required
+def modulo_index():
+    verificar_permiso_dinamico('ver_permisos')
+    modulos = ModuloSistema.query.order_by(ModuloSistema.nombre).all()
+    return render_template(
+        'roles/modulos_index.html',
+        modulos=modulos,
+        modulos_integrados=set(RBAC_MODULES),
+    )
+
+
+@core_bp.route('/admin/modulos/nuevo', methods=['GET', 'POST'])
+@login_required
+def modulo_nuevo():
+    verificar_permiso_dinamico('registrar_permisos')
+    if request.method == 'POST':
+        nombre = (request.form.get('nombre') or '').strip()
+        try:
+            if not 3 <= len(nombre) <= 100:
+                raise ValueError('El nombre del módulo debe tener entre 3 y 100 caracteres.')
+            descripcion = _validar_descripcion(request.form.get('descripcion'), requerido=False)
+            clave = _crear_clave_modulo(nombre)
+            existente = ModuloSistema.query.filter(
+                or_(
+                    db.func.lower(ModuloSistema.nombre) == nombre.casefold(),
+                    ModuloSistema.clave == clave,
+                )
+            ).first()
+            if existente:
+                raise ValueError('Ya existe un módulo con ese nombre o identificador.')
+
+            modulo = ModuloSistema(clave=clave, nombre=nombre, descripcion=descripcion)
+            db.session.add(modulo)
+            db.session.flush()
+            registrar_accion(
+                'Roles', modulo.id_modulo_sistema, 'Crear', current_user.nombre_usuario,
+                detalle=f'Módulo funcional {modulo.nombre} registrado',
+            )
+            db.session.commit()
+            flash('Módulo registrado. Ahora puede vincularle permisos desde el catálogo de permisos.', 'success')
+            return redirect(url_for('core.modulo_index'))
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), 'error')
+        except Exception:
+            db.session.rollback()
+            flash('No se pudo registrar el módulo.', 'error')
+
+    return render_template(
+        'roles/modulo_formulario.html',
+        modulo=None,
+        nombre=request.form.get('nombre', ''),
+        descripcion=request.form.get('descripcion', ''),
+    )
+
+
+@core_bp.route('/admin/modulos/<int:modulo_id>/editar', methods=['GET', 'POST'])
+@login_required
+def modulo_editar(modulo_id):
+    verificar_permiso_dinamico('editar_permisos')
+    modulo = ModuloSistema.query.get_or_404(modulo_id)
+    if request.method == 'POST':
+        nombre = (request.form.get('nombre') or '').strip()
+        try:
+            if not 3 <= len(nombre) <= 100:
+                raise ValueError('El nombre del módulo debe tener entre 3 y 100 caracteres.')
+            descripcion = _validar_descripcion(request.form.get('descripcion'), requerido=False)
+            existente = ModuloSistema.query.filter(
+                db.func.lower(ModuloSistema.nombre) == nombre.casefold(),
+                ModuloSistema.id_modulo_sistema != modulo.id_modulo_sistema,
+            ).first()
+            if existente:
+                raise ValueError('Ya existe otro módulo con ese nombre.')
+
+            nombre_anterior = modulo.nombre
+            modulo.nombre = nombre
+            modulo.descripcion = descripcion
+            registrar_accion(
+                'Roles', modulo.id_modulo_sistema, 'Modificar', current_user.nombre_usuario,
+                detalle=f'Módulo {nombre_anterior} actualizado',
+            )
+            db.session.commit()
+            flash('Módulo actualizado correctamente.', 'success')
+            return redirect(url_for('core.modulo_index'))
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), 'error')
+        except Exception:
+            db.session.rollback()
+            flash('No se pudo actualizar el módulo.', 'error')
+
+    return render_template(
+        'roles/modulo_formulario.html',
+        modulo=modulo,
+        nombre=request.form.get('nombre', modulo.nombre),
+        descripcion=request.form.get('descripcion', modulo.descripcion or ''),
+    )
+
+
+@core_bp.route('/admin/modulos/<int:modulo_id>/eliminar', methods=['POST'])
+@login_required
+def modulo_eliminar(modulo_id):
+    verificar_permiso_dinamico('eliminar_permisos')
+    modulo = ModuloSistema.query.get_or_404(modulo_id)
+    if modulo.clave in RBAC_MODULES:
+        flash('Los módulos integrados del sistema no se pueden eliminar.', 'error')
+        return redirect(url_for('core.modulo_index'))
+    if ModuloPermiso.query.filter_by(
+        id_modulo_sistema=modulo.id_modulo_sistema
+    ).first():
+        flash('Quite o reasigne los permisos vinculados antes de eliminar este módulo.', 'error')
+        return redirect(url_for('core.modulo_index'))
+
+    try:
+        registrar_accion(
+            'Roles', modulo.id_modulo_sistema, 'Eliminar', current_user.nombre_usuario,
+            detalle=f'Módulo {modulo.nombre} eliminado',
+        )
+        db.session.delete(modulo)
+        db.session.commit()
+        flash('Módulo eliminado del catálogo.', 'success')
+    except Exception:
+        db.session.rollback()
+        flash('No se pudo eliminar el módulo.', 'error')
+    return redirect(url_for('core.modulo_index'))
+
+
+# =============================================================================
+#  CATÁLOGO DE PERMISOS / ACCIONES
 # =============================================================================
 
 @core_bp.route('/admin/permisos/')
@@ -508,7 +718,127 @@ def permiso_index():
     verificar_permiso_dinamico('ver_permisos')
     page = request.args.get('page', 1, type=int)
     pagination = Permission.query.order_by(Permission.id_modulo).paginate(page=page, per_page=10)
-    return render_template('roles/permisos_index.html', pagination=pagination, permisos=pagination.items)
+    ids_pagina = [permiso.id_modulo for permiso in pagination.items]
+    relaciones = ModuloPermiso.query.filter(
+        ModuloPermiso.id_modulo.in_(ids_pagina)
+    ).all() if ids_pagina else []
+    modulos_por_id = {
+        modulo.id_modulo_sistema: modulo
+        for modulo in ModuloSistema.query.all()
+    }
+    permisos_por_modulo = {}
+    for relacion in relaciones:
+        modulo = modulos_por_id.get(relacion.id_modulo_sistema)
+        if modulo:
+            permisos_por_modulo.setdefault(relacion.id_modulo, []).append(
+                (modulo.nombre, relacion.accion)
+            )
+
+    ids_asignados = set()
+    ids_con_excepciones = set()
+    if ids_pagina:
+        ids_asignados = {
+            id_modulo for (id_modulo,) in db.session.query(Permiso.id_modulo)
+            .filter(Permiso.id_modulo.in_(ids_pagina)).distinct().all()
+        }
+        ids_con_excepciones = {
+            id_modulo for (id_modulo,) in db.session.query(UserPermissionOverride.id_modulo)
+            .filter(UserPermissionOverride.id_modulo.in_(ids_pagina)).distinct().all()
+        }
+    permisos_eliminables = {
+        permiso.id_modulo for permiso in pagination.items
+        if not _permiso_sistema(permiso.nombre_modulo)
+        and permiso.id_modulo not in ids_asignados
+        and permiso.id_modulo not in ids_con_excepciones
+    }
+    return render_template(
+        'roles/permisos_index.html',
+        pagination=pagination,
+        permisos=pagination.items,
+        permisos_por_modulo=permisos_por_modulo,
+        permisos_eliminables=permisos_eliminables,
+        permisos_sistema=set(KNOWN_PERMISSION_SLUGS) | LEGACY_PERMISSION_NAMES,
+    )
+
+
+@core_bp.route('/admin/permisos/nuevo', methods=['GET', 'POST'])
+@login_required
+def permiso_nuevo():
+    verificar_permiso_dinamico('registrar_permisos')
+
+    if request.method == 'POST':
+        try:
+            codigo = _normalizar_codigo_permiso(request.form.get('nombre'))
+            descripcion = _validar_descripcion(request.form.get('descripcion'))
+            modulo_id = request.form.get('id_modulo_sistema', type=int)
+            modulo = ModuloSistema.query.get(modulo_id) if modulo_id else None
+            if not modulo:
+                raise ValueError('Seleccione un módulo existente.')
+            accion = (request.form.get('accion') or '').strip()
+            if accion not in ACCIONES_PERMISO:
+                raise ValueError('Seleccione una acción válida para el módulo.')
+            if Permission.query.filter_by(nombre_modulo=codigo).first():
+                raise ValueError('Ya existe un módulo o permiso con ese código.')
+
+            permiso = Permission(nombre=codigo, descripcion=descripcion)
+            db.session.add(permiso)
+            db.session.flush()
+            db.session.add(ModuloPermiso(
+                id_modulo_sistema=modulo.id_modulo_sistema,
+                id_modulo=permiso.id_modulo,
+                accion=accion,
+            ))
+            registrar_accion(
+                'Roles', permiso.id_modulo, 'Crear', current_user.nombre_usuario,
+                detalle=f'Permiso {codigo} agregado al módulo {modulo.nombre}',
+            )
+            db.session.commit()
+            flash('Permiso registrado y vinculado al módulo. Asígnelo a los roles correspondientes.', 'success')
+            return redirect(url_for('core.permiso_index'))
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), 'error')
+        except Exception:
+            db.session.rollback()
+            flash('No se pudo registrar el módulo o permiso.', 'error')
+
+    return render_template(
+        'roles/permiso_formulario.html',
+        permiso=None,
+        modulos=ModuloSistema.query.order_by(ModuloSistema.nombre).all(),
+    )
+
+
+@core_bp.route('/admin/permisos/<int:permiso_id>/eliminar', methods=['POST'])
+@login_required
+def permiso_eliminar(permiso_id):
+    verificar_permiso_dinamico('eliminar_permisos')
+    permiso = Permission.query.get_or_404(permiso_id)
+
+    if _permiso_sistema(permiso.nombre_modulo):
+        flash('Los permisos integrados del sistema no se pueden eliminar.', 'error')
+        return redirect(url_for('core.permiso_index'))
+
+    tiene_roles = Permiso.query.filter_by(id_modulo=permiso.id_modulo).first()
+    tiene_excepciones = UserPermissionOverride.query.filter_by(
+        id_modulo=permiso.id_modulo
+    ).first()
+    if tiene_roles or tiene_excepciones:
+        flash('No se puede eliminar: el permiso está asignado a roles o tiene excepciones de usuario.', 'error')
+        return redirect(url_for('core.permiso_index'))
+
+    try:
+        registrar_accion(
+            'Roles', permiso.id_modulo, 'Eliminar', current_user.nombre_usuario,
+            detalle=f'Permiso personalizado {permiso.nombre_modulo} eliminado del catálogo',
+        )
+        db.session.delete(permiso)
+        db.session.commit()
+        flash('Módulo o permiso eliminado del catálogo.', 'success')
+    except Exception:
+        db.session.rollback()
+        flash('No se pudo eliminar el módulo o permiso.', 'error')
+    return redirect(url_for('core.permiso_index'))
 
 
 @core_bp.route('/admin/permisos/reporte')
@@ -597,25 +927,58 @@ def permiso_reporte():
 @login_required
 def permiso_editar(permiso_id):
     verificar_permiso_dinamico('editar_permisos')
-    
+
     permiso = Permission.query.get_or_404(permiso_id)
+    modulos = ModuloSistema.query.order_by(ModuloSistema.nombre).all()
+    relacion_actual = ModuloPermiso.query.filter_by(id_modulo=permiso.id_modulo).first()
+    es_integrado = _permiso_sistema(permiso.nombre_modulo)
+
+    def render_form():
+        return render_template(
+            'roles/permiso_formulario.html',
+            permiso=permiso,
+            modulos=modulos,
+            modulo_actual=(
+                relacion_actual.id_modulo_sistema if relacion_actual else None
+            ),
+            accion_actual=relacion_actual.accion if relacion_actual else '',
+            permiso_integrado=es_integrado,
+        )
     
     if request.method == 'POST':
-        descripcion_form = (request.form.get('descripcion') or '').strip()
-        
-        permiso.descripcion = descripcion_form
-        
         try:
+            permiso.descripcion = _validar_descripcion(request.form.get('descripcion'))
+            if not es_integrado:
+                modulo_id = request.form.get('id_modulo_sistema', type=int)
+                modulo = ModuloSistema.query.get(modulo_id) if modulo_id else None
+                accion = (request.form.get('accion') or '').strip()
+                if not modulo:
+                    raise ValueError('Seleccione un módulo existente.')
+                if accion not in ACCIONES_PERMISO:
+                    raise ValueError('Seleccione una acción válida para el módulo.')
+
+                for relacion in permiso.modulos_rel:
+                    db.session.delete(relacion)
+                db.session.add(ModuloPermiso(
+                    id_modulo_sistema=modulo.id_modulo_sistema,
+                    id_modulo=permiso.id_modulo,
+                    accion=accion,
+                ))
+
             registrar_accion(
                 'Roles', permiso.id_modulo, 'Modificar', current_user.nombre_usuario,
-                detalle='Descripción de permiso actualizada',
+                detalle='Descripción o módulo del permiso actualizado',
             )
             db.session.commit()
-            flash('Privilegio actualizado con éxito en el catálogo.', 'success')
+            flash('Permiso actualizado correctamente.', 'success')
             return redirect(url_for('core.permiso_index'))
-        except Exception as e:
+        except ValueError as error:
             db.session.rollback()
-            flash('Error al actualizar el permiso.', 'error')
-            return render_template('roles/permiso_formulario.html', permiso=permiso)
-            
-    return render_template('roles/permiso_formulario.html', permiso=permiso)
+            flash(str(error), 'error')
+            return render_form()
+        except Exception:
+            db.session.rollback()
+            flash('No se pudo actualizar el permiso.', 'error')
+            return render_form()
+
+    return render_form()

@@ -140,6 +140,21 @@ def test_role_matrix_cannot_assign_permission_operator_does_not_have(monkeypatch
         'Permission',
         SimpleNamespace(query=permissions_query, nombre_modulo='nombre_modulo'),
     )
+    monkeypatch.setattr(
+        roles,
+        'ModuloSistema',
+        SimpleNamespace(
+            query=SimpleNamespace(
+                order_by=lambda *_args: SimpleNamespace(all=lambda: []),
+            ),
+            nombre='nombre',
+        ),
+    )
+    monkeypatch.setattr(
+        roles,
+        'ModuloPermiso',
+        SimpleNamespace(query=SimpleNamespace(all=lambda: [])),
+    )
     monkeypatch.setattr(roles, 'has_permission', lambda _name: False)
     monkeypatch.setattr(roles, 'is_superuser_role', lambda _name: False)
 
@@ -177,6 +192,21 @@ def test_role_matrix_cannot_modify_role_with_permissions_operator_lacks(monkeypa
         roles,
         'Permission',
         SimpleNamespace(query=permissions_query, nombre_modulo='nombre_modulo'),
+    )
+    monkeypatch.setattr(
+        roles,
+        'ModuloSistema',
+        SimpleNamespace(
+            query=SimpleNamespace(
+                order_by=lambda *_args: SimpleNamespace(all=lambda: []),
+            ),
+            nombre='nombre',
+        ),
+    )
+    monkeypatch.setattr(
+        roles,
+        'ModuloPermiso',
+        SimpleNamespace(query=SimpleNamespace(all=lambda: [])),
     )
     monkeypatch.setattr(roles, 'has_permission', lambda _name: False)
     monkeypatch.setattr(roles, 'is_superuser_role', lambda _name: False)

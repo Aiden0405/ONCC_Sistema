@@ -102,15 +102,23 @@ Relaciones principales:
 - `roles`
 - `permiso`
 - `modulos`
+- `modulos_sistema`
+- `modulo_permiso`
 
 Relaciones principales:
 
 - `usuario.id_rol -> roles.id_rol`
 - `permiso.id_rol -> roles.id_rol`
 - `permiso.id_modulo -> modulos.id_modulo`
+- `modulo_permiso.id_modulo_sistema -> modulos_sistema.id_modulo_sistema`
+- `modulo_permiso.id_modulo -> modulos.id_modulo`
 
 ### Reglas de autorización
 
+- `modulos_sistema` guarda los nombres funcionales (por ejemplo, Actividades o Usuarios); `modulos` guarda permisos/acciones (por ejemplo, `ver_usuarios` o `editar_usuarios`); `modulo_permiso` relaciona las acciones con su módulo.
+- La matriz de roles agrupa las acciones por módulo. Marcar una acción asocia el permiso al rol mediante `permiso`; las acciones internas requieren también la acción de lectura del módulo.
+- Los módulos y permisos integrados se enlazan al ejecutar `flask seed` después de aplicar las migraciones. Los códigos integrados no se pueden eliminar y no se permite borrar un módulo con permisos vinculados.
+- Registrar un módulo o permiso personalizado no crea una pantalla ni protege una ruta automáticamente; el controlador de esa operación debe comprobar explícitamente el permiso.
 - Los roles son configurables; su ID no representa jerarquía. Al asignar roles o gestionar cuentas se comparan los permisos efectivos y los del rol base; un operador solo puede modificar matrices de roles dentro de su ámbito y no puede otorgar permisos de rol o excepciones individuales que no posee.
 - El superusuario es el único que puede crear el rol Administrador y conserva su acceso estructural; sus permisos no se editan desde la matriz.
 - Las excepciones individuales no pueden habilitar permisos fuera de los del operador. Para permisos de módulos con matriz, las acciones internas requieren el permiso de lectura correspondiente.

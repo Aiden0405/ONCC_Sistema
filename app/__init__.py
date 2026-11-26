@@ -107,7 +107,9 @@ def create_app(config_class=Config):
         from app.models.visita_portal import VisitaPortal  # noqa: F401
         from app.models.password_reset import PasswordReset  # noqa: F401
         from app.models.usuario import Usuario  # noqa: F401
-        from app.models.role import Role, Permission, UserPermissionOverride  # noqa: F401
+        from app.models.role import (  # noqa: F401
+            ModuloPermiso, ModuloSistema, Permission, Role, UserPermissionOverride,
+        )
         from app.models.notificacion import Notificacion  # noqa: F401
 
     from app.blueprints.core.controllers.auth import login as core_login

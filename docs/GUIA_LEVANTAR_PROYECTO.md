@@ -106,6 +106,9 @@ en desarrollo, subirla al repositorio y luego aplicar `db upgrade` en el entorno
 flask --app run.py db upgrade
 ```
 
+La revisión del catálogo de módulos también crea sus tablas en la base de seguridad
+(`SQLALCHEMY_BINDS['seguridad']`); asegúrate de que esa conexión esté configurada.
+
 ---
 
 ## 8. Poblar datos iniciales (seed)
@@ -114,7 +117,8 @@ flask --app run.py db upgrade
 flask --app run.py seed
 ```
 
-Esto crea los roles (Director Regional, Administrador, Técnico), permisos y el usuario administrador.
+Esto crea los roles (Director Regional, Administrador, Técnico), permisos, módulos
+funcionales y sus vínculos iniciales, además del usuario administrador.
 
 ---
 
