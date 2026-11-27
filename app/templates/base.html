@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}ONCC - Sistema de Gestión{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/oncc_favicon.svg') }}">
 
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -33,7 +34,7 @@
 
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
-        
+        /* Barra de desplazamiento fina y estilizada para el menú */
         .sidebar-scrollbar {
             scrollbar-width: thin;
             scrollbar-color: rgba(34, 197, 94, 0.4) transparent;
@@ -74,7 +75,7 @@
 <body
     class="flex h-screen font-sans transition-colors duration-300 bg-gray-50 dark:bg-gray-900 text-gray-800 dark:text-gray-200">
 
-    
+    <!-- 🛡️ EXTRACCIÓN ROBUSTA DE PERMISOS -->
     {% set permisos_activos = [] %}
     {% if current_user.is_authenticated and current_user.role %}
         {% set lista_temporal = [] %}
@@ -86,7 +87,7 @@
         {% set permisos_activos = lista_temporal %}
     {% endif %}
 
-    
+    <!-- 🎯 HELPER JINJA2 CORREGIDO -->
     {% macro clase_activa(palabras_clave) %}
         {% set endpoint_actual = request.endpoint | string %}
         {% set ns = namespace(activo=false) %}
@@ -118,8 +119,8 @@
                 class="sidebar-text text-xs font-bold uppercase tracking-wider mb-2 mt-4 px-2 text-gray-400 dark:text-gray-500">
                 Principal</p>
 
-            
-            <a href="{{ url_for('dashboard') }}"
+            <!-- 🎯 Dashboard / Monitoreo General -->
+            <a href="{{ url_for('dashboard.index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['dashboard']) }}">
                 <i data-lucide="activity" class="mr-3 w-5 h-5 flex-shrink-0"></i>
                 <span class="sidebar-text whitespace-nowrap">Monitoreo General</span>
@@ -133,7 +134,7 @@
                 class="sidebar-text text-xs font-bold uppercase tracking-wider mb-2 mt-6 px-2 text-gray-400 dark:text-gray-500">
                 Comunitario</p>
 
-            
+            <!-- 🎯 Divulgación -->
             {% if 'ver_divulgaciones' in permisos_activos or is_superuser() %}
             <a href="{{ url_for('core.divulgacion_admin_index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['divulgacion']) }}">
@@ -142,7 +143,7 @@
             </a>
             {% endif %}
 
-            
+            <!-- 🎯 Formaciones y Sensibilizaciones -->
             {% if 'ver_formaciones' in permisos_activos or 'ver_sensibilizaciones' in permisos_activos or is_superuser() %}
             <a href="{{ url_for('formacion.index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['formacion', 'formaciones']) }}">
@@ -158,14 +159,14 @@
                 class="sidebar-text text-xs font-bold uppercase tracking-wider mb-2 mt-6 px-2 text-gray-400 dark:text-gray-500">
                 Mapas</p>
 
-            
+            <!-- 🎯 Mapas de Riesgo -->
             {% if 'ver_mapas_riesgo' in permisos_activos or is_superuser() %}
             <a href="{{ url_for('geomatica.index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['geomatica', 'riesgo']) }}">
                 <i data-lucide="map-pinned" class="mr-3 w-5 h-5 flex-shrink-0"></i>
                 <span class="sidebar-text whitespace-nowrap">Mapas de Riesgo</span>
             </a>
-            
+            <!-- 🎯 Catálogo de Simbología -->
             <a href="{{ url_for('catalogo.index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['catalogo']) }}">
                 <i data-lucide="map-pin-pen" class="mr-3 w-5 h-5 flex-shrink-0"></i>
@@ -173,7 +174,7 @@
             </a>
             {% endif %}
 
-            
+            <!-- 🎯 Mapas Climáticos -->
             {% if 'ver_mapas_climaticos' in permisos_activos or is_superuser() %}
             <a href="{{ url_for('mapas.mapas_climaticos_index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['climaticos', 'mapas']) }}">
@@ -189,7 +190,7 @@
                 class="sidebar-text text-xs font-bold uppercase tracking-wider mb-2 mt-6 px-2 text-gray-400 dark:text-gray-500">
                 Monitoreo</p>
 
-            
+            <!-- 🎯 Tabla de Actividades -->
             <a href="{{ url_for('actividad.index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['actividad', 'actividades']) }}">
                 <i data-lucide="clipboard-list" class="mr-3 w-5 h-5 flex-shrink-0"></i>
@@ -203,7 +204,7 @@
                 class="sidebar-text text-xs font-bold uppercase tracking-wider mb-2 mt-6 px-2 text-gray-400 dark:text-gray-500">
                 Logística</p>
 
-            
+            <!-- 🎯 Técnicos de Campo -->
             {% if 'ver_tecnicos' in permisos_activos or is_superuser() %}
             <a href="{{ url_for('logistica.tecnicos_campo_index') }}"
                 class="w-full flex items-center px-4 py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['tecnico', 'campo']) }}">
@@ -212,7 +213,7 @@
             </a>
             {% endif %}
 
-            
+            <!-- 🎯 Inventario de Equipos -->
             {% if 'ver_inventario' in permisos_activos or is_superuser() %}
             <a href="{{ url_for('inventario.index') }}"
                 class="w-full flex items-center px-4 py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['inventario']) }}">
@@ -228,14 +229,14 @@
                 class="sidebar-text text-xs font-bold uppercase tracking-wider mb-2 mt-6 px-2 text-gray-400 dark:text-gray-500">
                 Parametrización</p>
 
-            
+            <!-- 🎯 Catálogos del Sistema (Comunidades, Instituciones, Niveles) -->
             <a href="/admin/catalogos/"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['catalogos', 'parametrizacion']) }}">
                 <i data-lucide="database" class="mr-3 w-5 h-5 flex-shrink-0 text-green-600 dark:text-green-400"></i>
                 <span class="sidebar-text whitespace-nowrap">Catálogos del Sistema</span>
             </a>
 
-            
+            <!-- 🌟 BITÁCORA DE TRANSACCIONES (Auditoría) -->
             <a href="{{ url_for('core.bitacora_index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['bitacora']) }}">
                 <i data-lucide="clipboard-list" class="mr-3 w-5 h-5 flex-shrink-0 text-violet-600 dark:text-violet-400"></i>
@@ -267,12 +268,20 @@
             </a>
             {% endif %}
 
+            {% if 'ver_permisos' in permisos_activos or is_superuser() %}
+            <a href="{{ url_for('core.modulo_index') }}"
+                class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['modulo_index', 'modulo_nuevo', 'modulo_editar']) }}">
+                <i data-lucide="blocks" class="mr-3 w-5 h-5 flex-shrink-0"></i>
+                <span class="sidebar-text whitespace-nowrap">Módulos del Sistema</span>
+            </a>
+            {% endif %}
+
             <!-- 🎯 Catálogo de permisos -->
             {% if 'ver_permisos' in permisos_activos or is_superuser() %}
             <a href="{{ url_for('core.permiso_index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['permiso']) }}">
                 <i data-lucide="key-round" class="mr-3 w-5 h-5 flex-shrink-0"></i>
-                <span class="sidebar-text whitespace-nowrap">Permisos</span>
+                <span class="sidebar-text whitespace-nowrap">Permisos y acciones</span>
             </a>
             {% endif %}
             {% endif %}
@@ -282,7 +291,7 @@
                 class="sidebar-text text-xs font-bold uppercase tracking-wider mb-2 mt-6 px-2 text-gray-400 dark:text-gray-500">
                 Soporte</p>
 
-            
+            <!-- 🎯 Centro de Ayuda interno -->
             <a href="{{ url_for('core.modulo_ayuda') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['ayuda']) }}">
                 <i data-lucide="help-circle" class="mr-3 w-5 h-5 flex-shrink-0 text-green-600 dark:text-green-400"></i>
@@ -296,11 +305,14 @@
                 <i data-lucide="globe" class="mr-3 w-5 h-5 flex-shrink-0"></i>
                 <span class="sidebar-text whitespace-nowrap">Sitio Público</span>
             </a>
-            <a href="{{ url_for('auth.logout') }}"
-                class="w-full flex items-center px-4 py-2 text-sm font-medium text-red-500 hover:text-red-400 transition-colors">
-                <i data-lucide="log-out" class="mr-3 w-5 h-5 flex-shrink-0"></i>
-                <span class="sidebar-text whitespace-nowrap">Cerrar Sesión</span>
-            </a>
+            <form method="POST" action="{{ url_for('auth.logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit"
+                    class="w-full flex items-center px-4 py-2 text-sm font-medium text-red-500 hover:text-red-400 transition-colors">
+                    <i data-lucide="log-out" class="mr-3 w-5 h-5 flex-shrink-0"></i>
+                    <span class="sidebar-text whitespace-nowrap">Cerrar Sesión</span>
+                </button>
+            </form>
         </div>
     </aside>
 
@@ -370,7 +382,7 @@
 
                         </div>
 
-                        
+                        <!-- 🌟 ENLACE AL HISTORIAL COMPLETO -->
                         <div class="px-4 py-2.5 border-t border-gray-200 dark:border-gray-700 text-center bg-gray-50 dark:bg-gray-800/50 rounded-b-xl">
                             <a href="/admin/notificaciones" class="text-xs font-semibold text-green-600 hover:text-green-700 dark:text-green-400 dark:hover:text-green-300 transition-colors">
                                 Ver historial completo →

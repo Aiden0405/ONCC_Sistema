@@ -12,8 +12,8 @@ from reportlab.lib import colors
 from reportlab.lib.units import inch
 
 from app import db
-from app.models.bitacora import BitacoraTransaccion
 from app.models.inventario import InventarioEquipo, MovimientoEquipo
+from app.services.bitacora_service import BitacoraService
 from app.services.notificacion import ServicioNotificacion
 from app.utils.validation import normalize_text
 
@@ -307,14 +307,10 @@ class InventarioService:
         db.session.add(equipo)
         db.session.flush()
 
-        db.session.add(BitacoraTransaccion(
-            modulo='inventario',
-            registro_id=equipo.id,
-            accion='creacion',
-            estado_nuevo=equipo.estado_flujo,
-            usuario=usuario.nombre,
-            detalle=f'Registro del equipo {equipo.codigo}',
-        ))
+        BitacoraService.registrar(
+            'inventario', equipo.id, 'creacion', equipo.estado_flujo,
+            usuario.nombre, f'Registro del equipo {equipo.codigo}'
+        )
         db.session.commit()
 
         mensaje = f"Se registró el equipo {equipo.codigo} en el inventario."
@@ -403,14 +399,11 @@ class InventarioService:
 
         db.session.flush()
 
-        db.session.add(BitacoraTransaccion(
-            modulo='inventario',
-            registro_id=movimiento.id_movimiento,
-            accion='movimiento',
-            estado_nuevo='Transferencia',
-            usuario=usuario.nombre,
-            detalle=f'{movimiento.codigo} | {equipo.codigo}: {movimiento.ubicacion_origen} -> {movimiento.ubicacion_destino} | {movimiento.motivo_responsable}',
-        ))
+        BitacoraService.registrar(
+            'inventario', movimiento.id_movimiento, 'movimiento', 'Transferencia',
+            usuario.nombre,
+            f'{movimiento.codigo} | {equipo.codigo}: {movimiento.ubicacion_origen} -> {movimiento.ubicacion_destino}'
+        )
         db.session.commit()
 
         mensaje = (
@@ -442,14 +435,11 @@ class InventarioService:
         movimiento.ubicacion_destino = valores['destino']
         movimiento.motivo_responsable = valores['motivo']
 
-        db.session.add(BitacoraTransaccion(
-            modulo='inventario',
-            registro_id=movimiento.id_movimiento,
-            accion='movimiento_editado',
-            estado_nuevo='Transferencia',
-            usuario=usuario.nombre,
-            detalle=f'Movimiento #{movimiento.id_movimiento:03d} actualizado: {valores["equipo"].codigo} | {valores["origen"]} -> {valores["destino"]}',
-        ))
+        BitacoraService.registrar(
+            'inventario', movimiento.id_movimiento, 'movimiento_editado',
+            'Transferencia', usuario.nombre,
+            f'Movimiento #{movimiento.id_movimiento:03d} actualizado: {valores["equipo"].codigo} | {valores["origen"]} -> {valores["destino"]}'
+        )
         db.session.commit()
 
         mensaje = f"Se actualizó el movimiento #{movimiento.id_movimiento:03d} del inventario."
@@ -471,14 +461,10 @@ class InventarioService:
         detalle = f'{movimiento.codigo} | {movimiento.codigo_equipo}: {movimiento.ubicacion_origen} -> {movimiento.ubicacion_destino}'
         db.session.delete(movimiento)
 
-        db.session.add(BitacoraTransaccion(
-            modulo='inventario',
-            registro_id=movimiento_id,
-            accion='movimiento_eliminado',
-            estado_nuevo='Eliminado',
-            usuario=usuario.nombre,
-            detalle=f'{detalle} eliminado del historial.',
-        ))
+        BitacoraService.registrar(
+            'inventario', movimiento_id, 'movimiento_eliminado', 'Eliminado',
+            usuario.nombre, f'{detalle} eliminado del historial.'
+        )
         db.session.commit()
 
         mensaje = f"Se eliminó el movimiento {detalle} del inventario."
@@ -520,14 +506,10 @@ class InventarioService:
         equipo.ultimo_mantenimiento = valores['ultimo_mantenimiento']
         equipo.responsable = valores['responsable']
 
-        db.session.add(BitacoraTransaccion(
-            modulo='inventario',
-            registro_id=equipo.id,
-            accion='modificacion',
-            estado_nuevo=equipo.estado_flujo,
-            usuario=usuario.nombre,
-            detalle=f'Datos del equipo {equipo.codigo} actualizados',
-        ))
+        BitacoraService.registrar(
+            'inventario', equipo.id, 'modificacion', equipo.estado_flujo,
+            usuario.nombre, f'Datos del equipo {equipo.codigo} actualizados'
+        )
         db.session.commit()
 
         mensaje = f"Se actualizaron los datos del equipo {equipo.codigo} en el inventario."
@@ -546,14 +528,10 @@ class InventarioService:
 
         MovimientoEquipo.query.filter_by(id_equipo=equipo.id).delete()
 
-        db.session.add(BitacoraTransaccion(
-            modulo='inventario',
-            registro_id=equipo.id,
-            accion='eliminacion',
-            estado_nuevo=equipo.estado_flujo,
-            usuario=usuario.nombre,
-            detalle=f'Equipo {equipo.codigo} eliminado del inventario',
-        ))
+        BitacoraService.registrar(
+            'inventario', equipo.id, 'eliminacion', equipo.estado_flujo,
+            usuario.nombre, f'Equipo {equipo.codigo} eliminado del inventario'
+        )
         codigo_equipo = equipo.codigo
         db.session.delete(equipo)
         db.session.commit()

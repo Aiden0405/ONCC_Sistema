@@ -20,7 +20,7 @@
         </div>
     </div>
 
-    
+    <!-- SECCIÓN DE REPORTE PARAMETRIZADO AVANZADO -->
     <div class="rounded-xl shadow-sm border p-4 bg-white border-gray-100 dark:bg-gray-800 dark:border-gray-700">
         <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-bold uppercase tracking-wide text-gray-700 dark:text-gray-200">Reporte parametrizado</h3>
@@ -164,10 +164,10 @@
                             {{ p.creado_en.strftime('%Y-%m-%d') }}
                         </td>
                         
-                        
+                        <!-- BOTONES DE ACCIÓN -->
                         <td class="px-6 py-4 text-right whitespace-nowrap space-x-1">
                             
-                            
+                            <!-- 👁️ BOTÓN VER DETALLES (MODAL) -->
                             <button type="button" 
                                     onclick="abrirModalDetalle(this)"
                                     data-titulo="{{ p.titulo }}"
@@ -186,15 +186,15 @@
                                 <i data-lucide="eye" class="w-3.5 h-3.5 mr-1"></i> Ver
                             </button>
 
-                            
-                            {% if has_permission('editar_divulgaciones') or is_superuser() %}
+                            <!-- ✏️ BOTÓN EDITAR -->
+                            {% if (has_permission('editar_divulgaciones') or is_superuser()) and (p.id_usuario|int == current_user.id_usuario|int or has_permission('aprobar_divulgaciones') or is_superuser()) and (p.estado != 'publicado' or ((has_permission('aprobar_divulgaciones') or is_superuser()) and (has_permission('publicar_divulgaciones') or is_superuser()))) %}
                                 <a href="{{ url_for('core.divulgacion_admin_editar', pub_id=p.id) }}" class="inline-flex items-center px-2.5 py-1.5 rounded-md text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-300 transition-colors">
                                     <i data-lucide="edit" class="w-3.5 h-3.5 mr-1"></i> Editar
                                 </a>
                             {% endif %}
 
                             {% if p.estado != 'publicado' %}
-                                {% if has_permission('eliminar_divulgaciones') or is_superuser() %}
+                                {% if (has_permission('eliminar_divulgaciones') or is_superuser()) and (p.id_usuario|int == current_user.id_usuario|int or has_permission('aprobar_divulgaciones') or is_superuser()) %}
                                     <form action="{{ url_for('core.divulgacion_admin_eliminar', pub_id=p.id) }}" method="post" class="inline" onsubmit="return confirm('¿Está seguro de que desea eliminar este borrador?');">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                         <button type="submit" class="inline-flex items-center px-2.5 py-1.5 rounded-md text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-300 transition-colors">
@@ -203,7 +203,7 @@
                                     </form>
                                 {% endif %}
 
-                                {% if has_permission('aprobar_divulgaciones') or is_superuser() %}
+                                {% if (has_permission('aprobar_divulgaciones') or is_superuser()) and (has_permission('publicar_divulgaciones') or is_superuser()) %}
                                 <form action="{{ url_for('core.divulgacion_admin_aprobar', pub_id=p.id) }}" method="post" class="inline" onsubmit="return confirm('¿Desea publicar este contenido en la web?');">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button class="inline-flex items-center px-3 py-1.5 rounded-md text-xs font-bold text-white bg-green-600 hover:bg-green-700 transition-colors shadow-sm">
@@ -213,20 +213,21 @@
                                 {% endif %}
                                 
                             {% else %}
-                                {% if has_permission('aprobar_divulgaciones') or is_superuser() %}
+                                {% if has_permission('despublicar_divulgaciones') or is_superuser() %}
                                     <form action="{{ url_for('core.divulgacion_admin_despublicar', pub_id=p.id) }}" method="post" class="inline" onsubmit="return confirm('¿Desea retirar esta publicación del portal web?');">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                         <button type="submit" class="inline-flex items-center px-2.5 py-1.5 rounded-md text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 dark:bg-amber-900/20 dark:text-amber-300 transition-colors">
                                             <i data-lucide="eye-off" class="w-3.5 h-3.5 mr-1"></i> Despublicar
                                         </button>
                                     </form>
-
-                                    <form action="{{ url_for('core.divulgacion_admin_eliminar', pub_id=p.id) }}" method="post" class="inline" onsubmit="return confirm('🚨 ¡ADVERTENCIA! Esta publicación está activa en la web. ¿Desea eliminarla permanentemente?');">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                        <button type="submit" class="inline-flex items-center px-2.5 py-1.5 rounded-md text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-300 transition-colors">
-                                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                                        </button>
-                                    </form>
+                                {% endif %}
+                                {% if (has_permission('eliminar_divulgaciones') or is_superuser()) and (has_permission('aprobar_divulgaciones') or is_superuser()) %}
+                                <form action="{{ url_for('core.divulgacion_admin_eliminar', pub_id=p.id) }}" method="post" class="inline" onsubmit="return confirm('🚨 ¡ADVERTENCIA! Esta publicación está activa en la web. ¿Desea eliminarla permanentemente?');">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="inline-flex items-center px-2.5 py-1.5 rounded-md text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-300 transition-colors">
+                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                </form>
                                 {% endif %}
                             {% endif %}
                         </td>
@@ -247,9 +248,9 @@
     </div>
 </div>
 
-
-
-
+<!-- ============================================================== -->
+<!-- 🔍 MODAL DE DETALLE COMPLETO Y TRAZABILIDAD INSTITUCIONAL      -->
+<!-- ============================================================== -->
 <div id="modalDetalleDivulgacion" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 max-w-2xl w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         
@@ -330,7 +331,7 @@
     </div>
 </div>
 
-
+<!-- Modal Confirmar Generar Reporte PDF -->
 <div id="modal-confirmar-reporte" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm">
     <div class="rounded-xl shadow-xl w-full max-w-md bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-6 text-center relative">
         <button onclick="document.getElementById('modal-confirmar-reporte').classList.add('hidden')" class="absolute top-3 right-3 text-gray-400 hover:text-gray-600 dark:hover:text-white transition-colors">

@@ -176,6 +176,7 @@ def role_required(*role_names):
                 flash('Debe iniciar sesión para acceder a esta sección.', 'error')
                 return redirect(url_for('auth.login'))
 
+            # Si el usuario tiene el rol superusuario configurado, permitir siempre
             try:
                 super_role = (current_app.config.get('SUPER_ROLE_NAME') or '').strip().lower()
                 user_role_field = (getattr(current_user, 'rol', '') or '').strip().lower()
@@ -184,11 +185,13 @@ def role_required(*role_names):
             except Exception:
                 pass
 
+            # Permitir si tiene alguno de los roles (revisar relación many-to-many).
             for rn in role_names:
                 if current_user.has_role(rn):
                     return f(*args, **kwargs)
 
-            return redirect(url_for('dashboard'))
+            # Sin permiso: redirigir sin flash (para evitar mensajes confusos).
+            return redirect(url_for('dashboard.index'))
 
         return wrapped
     return decorator
@@ -203,6 +206,7 @@ def permission_required(*permission_names):
                 flash('Debe iniciar sesión para acceder a esta sección.', 'error')
                 return redirect(url_for('auth.login'))
 
+            # Si el usuario tiene el rol superusuario configurado, permitir siempre
             try:
                 super_role = (current_app.config.get('SUPER_ROLE_NAME') or '').strip().lower()
                 user_role_field = (getattr(current_user, 'rol', '') or '').strip().lower()
@@ -216,7 +220,7 @@ def permission_required(*permission_names):
                     return f(*args, **kwargs)
 
             flash('No tiene permisos suficientes para acceder a esta sección.', 'error')
-            return redirect(url_for('dashboard'))
+            return redirect(url_for('dashboard.index'))
 
         return wrapped
     return decorator

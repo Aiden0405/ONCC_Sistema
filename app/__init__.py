@@ -1,16 +1,14 @@
-from collections import Counter
 from datetime import datetime
 import logging
 import os
 from logging.handlers import RotatingFileHandler
 
-from flask import Flask, render_template, session
+from flask import Flask, render_template
 from flask_login import LoginManager, login_required
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf import CSRFProtect
 from flask_mail import Mail 
-from sqlalchemy import or_
 
 from config import Config
 
@@ -18,6 +16,7 @@ migrate = Migrate()
 csrf = CSRFProtect()
 mail = Mail() 
 
+# 1. Herramientas
 db = SQLAlchemy()
 login_manager = LoginManager()
 login_manager.login_view = 'core.login'
@@ -27,23 +26,29 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
     app.config.setdefault('MAX_CONTENT_LENGTH', 10 * 1024 * 1024)
+    from app.utils.timezone import format_datetime_local
+    app.jinja_env.filters['local_datetime'] = format_datetime_local
 
+    # 🌟 CONFIGURACIÓN CON MAILTRAP PARA DESARROLLO (SIN BLOQUEOS)
     app.config['MAIL_SERVER'] = 'sandbox.smtp.mailtrap.io'
     app.config['MAIL_PORT'] = 2525
     app.config['MAIL_USE_TLS'] = True
     app.config['MAIL_USE_SSL'] = False
     
+    # Credenciales del Inbox de prueba. Se pueden sobrescribir mediante .env.
     app.config['MAIL_USERNAME'] = os.environ.get('MAIL_USERNAME', 'e4f11f28a9ae86')
     app.config['MAIL_PASSWORD'] = os.environ.get('MAIL_PASSWORD', '7b85444a15b2a5')
     
     app.config['MAIL_DEFAULT_SENDER'] = ('ONCC Sistema', 'soporte@oncc.gob.ve')
 
+    # Conectar BD, Login y el servicio de correos a la app
     db.init_app(app)
     migrate.init_app(app, db)
     login_manager.init_app(app)
     csrf.init_app(app)
     mail.init_app(app) 
 
+    # Registro de errores a archivo (para diagnosticar fallos 500)
     os.makedirs(app.instance_path, exist_ok=True)
     manejador_logs = RotatingFileHandler(
         os.path.join(app.instance_path, 'flask_errores.log'),
@@ -51,18 +56,25 @@ def create_app(config_class=Config):
     manejador_logs.setLevel(logging.ERROR)
     app.logger.addHandler(manejador_logs)
 
+    # ==============================================================
+    # Cargador de Usuarios para Flask-Login
+    # ==============================================================
     from app.models.usuario import Usuario
 
     @login_manager.user_loader
     def load_user(user_id):
         return Usuario.query.get(int(user_id))
 
+    # ==============================================================
+    # REGISTRO DE CONTROLADORES (Blueprints)
+    # ==============================================================
     from app.blueprints.comunitario import comunitario_bp
     from app.blueprints.core import core_bp
     from app.blueprints.logistica import logistica_bp
     from app.blueprints.mapas import mapas_bp
     from app.blueprints.monitoreo import monitoreo_bp
     from app.blueprints.geografia import geografia_bp
+    from app.controllers.dashboard_controller import dashboard_bp
 
     app.register_blueprint(core_bp)
     app.register_blueprint(comunitario_bp)
@@ -70,31 +82,35 @@ def create_app(config_class=Config):
     app.register_blueprint(monitoreo_bp)
     app.register_blueprint(logistica_bp)
     app.register_blueprint(geografia_bp)
+    app.register_blueprint(dashboard_bp)
 
     with app.app_context():
-        from app.models.actividad import Actividad  
-        from app.models.bitacora import BitacoraTransaccion  
-        from app.models.esquema_activo import ComunidadActiva  
-        from app.models.esquema_activo import EstadoActivo  
-        from app.models.esquema_activo import FormacionActiva  
-        from app.models.esquema_activo import InstitucionActiva  
-        from app.models.esquema_activo import NivelActivo  
-        from app.models.esquema_activo import MunicipioActivo  
-        from app.models.esquema_activo import ParroquiaActiva  
-        from app.models.divulgacion import Divulgacion  
-        from app.models.divulgacion import Publicacion  
-        from app.models.geomatica import MapaRiesgo  
-        from app.models.geomatica import ElementosMapaRiesgo  
-        from app.models.geomatica import Simbologia 
-        from app.models.clima import MapaClimatico  
-        from app.models.clima import RegistroClimatico  
-        from app.models.inventario import InventarioEquipo  
-        from app.models.tecnico import Tecnico  
-        from app.models.visita_portal import VisitaPortal  
-        from app.models.password_reset import PasswordReset  
-        from app.models.usuario import Usuario  
-        from app.models.role import Role, Permission, UserPermissionOverride  
-        from app.models.notificacion import Notificacion  
+        from app.models.actividad import Actividad  # noqa: F401
+        from app.models.bitacora import BitacoraTransaccion  # noqa: F401
+        from app.models.esquema_activo import ComunidadActiva  # noqa: F401
+        from app.models.esquema_activo import EstadoActivo  # noqa: F401
+        from app.models.esquema_activo import FormacionActiva  # noqa: F401
+        from app.models.esquema_activo import InstitucionActiva  # noqa: F401
+        from app.models.esquema_activo import NivelActivo  # noqa: F401
+        from app.models.esquema_activo import MunicipioActivo  # noqa: F401
+        from app.models.esquema_activo import ParroquiaActiva  # noqa: F401
+        from app.models.divulgacion import Divulgacion  # noqa: F401
+        from app.models.divulgacion import Publicacion  # noqa: F401
+        from app.models.geomatica import MapaRiesgo  # noqa: F401
+        from app.models.geomatica import ElementosMapaRiesgo  # noqa: F401
+        from app.models.geomatica import Simbologia # noqa: F401
+        # 🌦️ INYECCIÓN DE NUEVOS MODELOS CLIMÁTICOS
+        from app.models.clima import MapaClimatico  # noqa: F401
+        from app.models.clima import RegistroClimatico  # noqa: F401
+        from app.models.inventario import InventarioEquipo  # noqa: F401
+        from app.models.tecnico import Tecnico  # noqa: F401
+        from app.models.visita_portal import VisitaPortal  # noqa: F401
+        from app.models.password_reset import PasswordReset  # noqa: F401
+        from app.models.usuario import Usuario  # noqa: F401
+        from app.models.role import (  # noqa: F401
+            ModuloPermiso, ModuloSistema, Permission, Role, UserPermissionOverride,
+        )
+        from app.models.notificacion import Notificacion  # noqa: F401
 
     from app.blueprints.core.controllers.auth import login as core_login
     from app.blueprints.core.controllers.auth import logout as core_logout
@@ -115,6 +131,7 @@ def create_app(config_class=Config):
     from app.blueprints.core.controllers.usuarios import usuario_nuevo as core_usuario_nuevo
     from app.blueprints.core.controllers.usuarios import usuario_perfil as core_usuario_perfil
 
+    # 🗃️ CONTROLADOR DE PARAMETRIZACIÓN Y TABLAS MAESTRAS (CRUD COMPLETO)
     from app.blueprints.parametrizacion.catalogos import catalogos_index as core_catalogos_index
     from app.blueprints.parametrizacion.catalogos import nueva_institucion as core_nueva_institucion
     from app.blueprints.parametrizacion.catalogos import editar_institucion as core_editar_institucion
@@ -126,6 +143,7 @@ def create_app(config_class=Config):
     from app.blueprints.parametrizacion.catalogos import editar_nivel as core_editar_nivel
     from app.blueprints.parametrizacion.catalogos import eliminar_nivel as core_eliminar_nivel
 
+    # 📦 CONTROLADORES DE LOGÍSTICA (AILEEN)
     from app.blueprints.logistica.controllers.inventario import editar as logistica_inventario_editar
     from app.blueprints.logistica.controllers.inventario import eliminar as logistica_inventario_eliminar
     from app.blueprints.logistica.controllers.inventario import inventario_index as logistica_inventario_index
@@ -137,14 +155,13 @@ def create_app(config_class=Config):
     from app.blueprints.logistica.controllers.inventario import acta_responsabilidad as logistica_acta_responsabilidad
     from app.blueprints.logistica.controllers.inventario import reporte_inventario as logistica_reporte_inventario
     from app.blueprints.logistica.controllers.inventario import reporte_movimientos as logistica_reporte_movimientos
-    from app.blueprints.logistica.controllers.inventario import estadistica_equipos as logistica_estadistica_equipos
-    from app.blueprints.logistica.controllers.inventario import estadistica_movimientos as logistica_estadistica_movimientos
 
     from app.blueprints.logistica.controllers.tecnicos_campo import tecnicos_campo_index as logistica_tecnicos_index
     from app.blueprints.logistica.controllers.tecnicos_campo import tecnicos_nuevo as logistica_tecnicos_nuevo
     from app.blueprints.logistica.controllers.tecnicos_campo import tecnicos_editar as logistica_tecnicos_editar
     from app.blueprints.logistica.controllers.tecnicos_campo import tecnicos_eliminar as logistica_tecnicos_eliminar
 
+    # 🗺️ CONTROLADORES DE MAPAS
     from app.blueprints.mapas.controllers.riesgo import eliminar_mapa as mapas_cambiar_estado
     from app.blueprints.mapas.controllers.riesgo import mapas_riesgo_index as mapas_index
     from app.blueprints.mapas.controllers.riesgo import vista_carga_ssbc, vista_dibujar_mapa
@@ -162,7 +179,10 @@ def create_app(config_class=Config):
     from app.blueprints.mapas.controllers.riesgo import procesar_archivo as mapas_procesar_archivo
     from app.blueprints.mapas.controllers.riesgo import actualizar_elemento
     from app.blueprints.mapas.controllers.riesgo import eliminar_elemento
+    from app.blueprints.mapas.controllers.riesgo import archivo_mapa_riesgo
 
+    # 🌦️ NUEVOS CONTROLADORES CLIMÁTICOS
+    # Asegúrate de guardar el controlador generado previamente en app/blueprints/mapas/controllers/climaticos.py
     from app.blueprints.mapas.controllers.climaticos import mapas_climaticos_index
     from app.blueprints.mapas.controllers.climaticos import procesar_mapa_climatico
     from app.blueprints.mapas.controllers.climaticos import listar_mapas_climaticos
@@ -193,7 +213,7 @@ def create_app(config_class=Config):
     app.add_url_rule('/servicios', endpoint='public.servicios', view_func=core_servicios)
     app.add_url_rule('/contacto', endpoint='public.contacto', view_func=core_contacto)
     app.add_url_rule('/auth/login', endpoint='auth.login', view_func=core_login, methods=['GET', 'POST'])
-    app.add_url_rule('/auth/logout', endpoint='auth.logout', view_func=core_logout)
+    app.add_url_rule('/auth/logout', endpoint='auth.logout', view_func=core_logout, methods=['POST'])
     app.add_url_rule('/auth/recuperar', endpoint='auth.recuperar_contrasena', view_func=core_recuperar, methods=['GET', 'POST'])
 
     from app.blueprints.core.controllers.auth import restablecer_contrasena as core_restablecer
@@ -201,7 +221,7 @@ def create_app(config_class=Config):
 
     app.add_url_rule('/formaciones', endpoint='formacion.index', view_func=comunitario_formaciones_index)
     app.add_url_rule('/formaciones/nuevo', endpoint='formacion.nuevo', view_func=formacion_nuevo, methods=['GET', 'POST'])
-    app.add_url_rule('/formaciones/<int:formacion_id>/estado', endpoint='formacion.cambiar_estado', view_func=formacion_cambiar_estado, methods=['POST'])
+    app.add_url_rule('/formaciones/<int:id_formacion>/estado', endpoint='formacion.cambiar_estado', view_func=formacion_cambiar_estado, methods=['POST'])
 
     app.add_url_rule('/admin/usuarios/', endpoint='usuario.index', view_func=core_usuario_index)
     app.add_url_rule('/admin/usuarios/nuevo', endpoint='usuario.nuevo', view_func=core_usuario_nuevo, methods=['GET', 'POST'])
@@ -215,6 +235,7 @@ def create_app(config_class=Config):
     app.add_url_rule('/admin/roles/<int:rol_id>/eliminar', endpoint='rol.eliminar', view_func=core_rol_eliminar, methods=['POST'])
     app.add_url_rule('/admin/roles/<int:rol_id>/permisos', endpoint='rol.gestionar_permisos', view_func=core_rol_gestionar_permisos, methods=['GET', 'POST'])
 
+    # 🗃️ RUTAS DE PARAMETRIZACIÓN Y TABLAS MAESTRAS (CREAR, EDITAR Y ELIMINAR)
     app.add_url_rule('/admin/catalogos/', endpoint='core.catalogos_index', view_func=core_catalogos_index)
     app.add_url_rule('/admin/bitacora/', endpoint='core.bitacora_index', view_func=core_bitacora_index)
     
@@ -234,19 +255,19 @@ def create_app(config_class=Config):
     app.add_url_rule('/actividades/nueva', endpoint='actividad.nueva', view_func=monitoreo_actividad_nueva, methods=['GET', 'POST'])
     app.add_url_rule('/actividades/<int:actividad_id>/estado', endpoint='actividad.cambiar_estado', view_func=monitoreo_actividad_cambiar_estado, methods=['POST'])
 
+    # 📦 REGLAS DE ENRUTAMIENTO DE LOGÍSTICA (INVENTARIO)
     app.add_url_rule('/inventario/', endpoint='inventario.index', view_func=logistica_inventario_index)
     app.add_url_rule('/inventario/nuevo', endpoint='inventario.nuevo', view_func=logistica_inventario_nuevo, methods=['POST'])
     app.add_url_rule('/inventario/<int:equipo_id>/editar', endpoint='inventario.editar', view_func=logistica_inventario_editar, methods=['POST'])
     app.add_url_rule('/inventario/<int:equipo_id>/eliminar', endpoint='inventario.eliminar', view_func=logistica_inventario_eliminar, methods=['POST'])
 
+    # 🔄 RUTAS INTERNAS PARA MOVIMIENTOS DE INVENTARIO
     app.add_url_rule('/inventario/nuevo-movimiento', endpoint='inventario.nuevo_movimiento', view_func=logistica_nuevo_movimiento, methods=['POST'])
     app.add_url_rule('/inventario/movimiento/<int:movimiento_id>/editar', endpoint='inventario.editar_movimiento', view_func=logistica_editar_movimiento, methods=['POST'])
     app.add_url_rule('/inventario/movimiento/<int:movimiento_id>/eliminar', endpoint='inventario.eliminar_movimiento', view_func=logistica_eliminar_movimiento, methods=['POST'])
     app.add_url_rule('/inventario/equipos-json', endpoint='inventario.listar_equipos_json', view_func=logistica_listar_equipos_json, methods=['GET'])
     app.add_url_rule('/inventario/reporte', endpoint='inventario.reporte_inventario', view_func=logistica_reporte_inventario, methods=['GET'])
     app.add_url_rule('/inventario/reporte-movimientos', endpoint='inventario.reporte_movimientos', view_func=logistica_reporte_movimientos, methods=['GET'])
-    app.add_url_rule('/inventario/estadistica-equipos', endpoint='inventario.estadistica_equipos', view_func=logistica_estadistica_equipos, methods=['GET'])
-    app.add_url_rule('/inventario/estadistica-movimientos', endpoint='inventario.estadistica_movimientos', view_func=logistica_estadistica_movimientos, methods=['GET'])
     app.add_url_rule('/inventario/<int:equipo_id>/acta', endpoint='inventario.acta_responsabilidad', view_func=logistica_acta_responsabilidad, methods=['GET'])
     
     app.add_url_rule('/tecnicos-campo', endpoint='logistica.tecnicos_campo_index', view_func=logistica_tecnicos_index)
@@ -254,6 +275,7 @@ def create_app(config_class=Config):
     app.add_url_rule('/tecnicos-campo/<int:tecnico_id>/editar', endpoint='logistica.tecnicos_editar', view_func=logistica_tecnicos_editar, methods=['POST'])
     app.add_url_rule('/tecnicos-campo/<int:tecnico_id>/eliminar', endpoint='logistica.tecnicos_eliminar', view_func=logistica_tecnicos_eliminar, methods=['POST'])
 
+    # 🗺️ REGLAS DE ENRUTAMIENTO CORREGIDAS PARA EVITAR EL BUILDERROR
     app.add_url_rule('/geomatica/', endpoint='geomatica.index', view_func=mapas_index, methods=['GET'])
     app.add_url_rule('/geomatica/carga-ssbc', endpoint='geomatica.carga_ssbc', view_func=vista_carga_ssbc, methods=['GET'])
     app.add_url_rule('/geomatica/dibujar/<int:mapa_id>', endpoint='geomatica.dibujar_mapa', view_func=vista_dibujar_mapa, methods=['GET'])
@@ -261,11 +283,13 @@ def create_app(config_class=Config):
     app.add_url_rule('/geomatica/mapas', endpoint='geomatica.obtener_todos_mapas', view_func=obtener_todos_mapas, methods=['GET'])
     app.add_url_rule('/geomatica/crear_mapa', endpoint='geomatica.crear_mapa', view_func=mapas_crear_mapa, methods=['POST'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>', endpoint='geomatica.obtener_mapa', view_func=mapas_obtener_mapa, methods=['GET'])
+    app.add_url_rule('/geomatica/mapas/<int:mapa_id>/archivo/<tipo>', endpoint='geomatica.archivo_mapa_riesgo', view_func=archivo_mapa_riesgo, methods=['GET'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>', endpoint='geomatica.actualizar_mapa', view_func=mapas_actualizar_mapa, methods=['PUT'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>', endpoint='geomatica.eliminar_mapa', view_func=mapas_eliminar_mapa, methods=['DELETE'])    
     app.add_url_rule('/geomatica/elementos/<int:id_elemento>', endpoint='geomatica.actualizar_elemento', view_func=actualizar_elemento, methods=['PUT'])
     app.add_url_rule('/geomatica/elementos/<int:id_elemento>', endpoint='geomatica.eliminar_elemento', view_func=eliminar_elemento, methods=['DELETE'])
 
+    # 🌦️ NUEVAS REGLAS DE ENRUTAMIENTO CLIMÁTICAS
     app.add_url_rule('/mapas-climaticos', endpoint='mapas.mapas_climaticos_index', view_func=mapas_climaticos_index, methods=['GET'])
     app.add_url_rule('/mapas-climaticos/procesar', endpoint='mapas.procesar_mapa_climatico', view_func=procesar_mapa_climatico, methods=['POST'])
     app.add_url_rule('/mapas-climaticos/lista', endpoint='mapas.listar_mapas_climaticos', view_func=listar_mapas_climaticos, methods=['GET'])
@@ -295,82 +319,6 @@ def create_app(config_class=Config):
         app_cli.register_cli_commands(app)
     except Exception:
         pass
-
-    @app.route('/sistema')
-    @app.route('/dashboard')
-    @app.route('/monitoreo')
-    @login_required
-    def dashboard():
-        from app.models.actividad import Actividad
-        from app.models.divulgacion import Publicacion
-        from app.models.geomatica import MapaRiesgo
-        from app.models.inventario import InventarioEquipo
-        from app.models.esquema_activo import FormacionActiva
-        from flask_login import current_user
-        from app.utils.authorization import has_full_access_role, has_permission
-
-        alcance_global = has_full_access_role(current_user.rol)
-        if alcance_global:
-            actividades_query = Actividad.query
-            publicaciones_query = Publicacion.query
-            formaciones_query = FormacionActiva.query
-            mapas_query = MapaRiesgo.query
-            inventario_query = InventarioEquipo.query
-        else:
-            usuario_id = current_user.id_usuario
-            actividades_query = Actividad.query.filter(Actividad.id_usuario == usuario_id)
-            publicaciones_query = Publicacion.query.filter(Publicacion.id_usuario == usuario_id)
-            actividad_ids = actividades_query.with_entities(Actividad.id_actividad).scalar_subquery()
-            formaciones_query = FormacionActiva.query.filter(FormacionActiva.id_actividad.in_(actividad_ids))
-            mapas_query = MapaRiesgo.query.filter(MapaRiesgo.id_actividad.in_(actividad_ids))
-            responsable = (current_user.nombre_usuario or '').strip()
-            inventario_query = InventarioEquipo.query.filter(
-                or_(
-                    InventarioEquipo.responsable.ilike(f'%{responsable}%'),
-                    InventarioEquipo.responsable.ilike(f'%{current_user.correo}%'),
-                )
-            )
-
-        actividades = actividades_query.order_by(
-            Actividad.fecha_actividad.desc(), Actividad.id_actividad.desc()
-        ).limit(5).all()
-        total_actividades = actividades_query.count()
-
-        mapa_estados = [
-            {'nombre': 'Lara', 'lat': 10.073, 'lng': -69.322, 'color': '#16a34a', 'conteo': 0},
-            {'nombre': 'Yaracuy', 'lat': 10.339, 'lng': -68.745, 'color': '#3b82f6', 'conteo': 0},
-            {'nombre': 'Falcón', 'lat': 11.062, 'lng': -69.681, 'color': '#f59e0b', 'conteo': 0},
-        ]
-
-        modulos_operativos = {
-            'inventario': inventario_query.count(),
-            'mapas': mapas_query.count(),
-            'actividades': total_actividades,
-            'divulgacion': publicaciones_query.count(),
-            'divulgacion_publicadas': publicaciones_query.filter_by(estado_publicacion='publicado').count(),
-            'divulgacion_borradores': publicaciones_query.filter_by(estado_publicacion='borrador').count(),
-            'comunidades': 0,
-            'formaciones': formaciones_query.filter(FormacionActiva.tipo_actividad == 'FORMACION').count(),
-            'sensibilizaciones': formaciones_query.filter(FormacionActiva.tipo_actividad == 'SENSIBILIZACION').count(),
-        }
-
-        resumen = {
-            'inventario': modulos_operativos['inventario'],
-            'mapas': modulos_operativos['mapas'],
-            'formaciones': modulos_operativos['formaciones'],
-            'sensibilizaciones': modulos_operativos['sensibilizaciones'],
-            'divulgacion': modulos_operativos['divulgacion'],
-        }
-
-        return render_template(
-            'dashboard.html',
-            resumen=resumen,
-            comunidades=[],
-            actividades_recientes=actividades,
-            mapa_estados=mapa_estados,
-            modulos_operativos=modulos_operativos,
-            alcance_global=alcance_global,
-        )
 
     @app.template_filter('tiempo_atras')
     def tiempo_atras_filter(fecha):
@@ -422,6 +370,8 @@ def create_app(config_class=Config):
                 ).count()
                 return dict(alertas_sistema=alertas, conteo_alertas=conteo_alertas)
             except SQLAlchemyError:
+                # Una excepción anterior puede dejar la sesión PostgreSQL abortada.
+                # Las notificaciones no deben impedir cargar el módulo solicitado.
                 db.session.rollback()
                 app.logger.exception('No se pudieron cargar las notificaciones del usuario.')
                 return dict(alertas_sistema=[], conteo_alertas=0)
@@ -488,6 +438,7 @@ def create_app(config_class=Config):
         return redirect(url_for('notificaciones_historial'))
 
 
+    # Manejador global de errores URL (404)
     @app.errorhandler(404)
     def pagina_no_encontrada(e):
         return render_template('404.html'), 404

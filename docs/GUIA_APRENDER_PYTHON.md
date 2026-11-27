@@ -16,7 +16,7 @@ Esta guía recorre los conceptos de Python usando el código real del proyecto c
 | 6 | Context Managers (`with`) | Recursos | `app/cli.py` |
 | 7 | Type Hints | Anotaciones | `app/services/gestor_sesion.py` |
 | 8 | Variables de entorno + `dotenv` | Configuración | `config.py` |
-| 9 | Manejo de excepciones + rollback | Errores | `app/services/auditoria.py` |
+| 9 | Auditoría en la sesión actual | Base de datos | `app/services/bitacora_service.py` |
 | 10 | `@staticmethod` | OOP | `app/services/notificacion.py` |
 | 11 | `lambda` para defaults dinámicos | Funciones | `app/models/password_reset.py` |
 | 12 | `getattr()` con fallback | Introspección | `app/blueprints/core/controllers/usuarios.py` |
@@ -254,12 +254,13 @@ Usar `os.environ.get()` con `python-dotenv` permite cargar configuración desde 
 ### Código en el proyecto
 
 ```python
-# config.py:7-8, 35-40
+# config.py
 basedir = os.path.abspath(os.path.dirname(__file__))
 load_dotenv(os.path.join(basedir, '.env'))
 
 class Config:
-    SECRET_KEY = os.environ.get('SECRET_KEY') or 'oncc-clave-super-secreta-...'
+    APP_ENV = os.environ.get('APP_ENV', 'development').strip().lower()
+    SECRET_KEY = _resolve_secret_key(APP_ENV, os.environ.get('SECRET_KEY'))
     SQLALCHEMY_DATABASE_URI = build_database_uri()
 ```
 
@@ -277,30 +278,21 @@ Busca `os.environ.get(` en el proyecto para ver qué variables se leen.
 
 ---
 
-## 9. Manejo de excepciones + rollback
+## 9. Auditoría en la sesión actual
 
 ### Concepto
 
-`try/except` captura errores. `db.session.rollback()` deshace cambios en la BD cuando ocurre un error, dejando la sesión limpia.
+`BitacoraService.registrar()` agrega un evento a la sesión SQLAlchemy actual, pero no la confirma. El controlador registra el evento antes de confirmar el cambio de negocio; si falla antes del commit, el rollback de esa sesión revierte los cambios pendientes.
 
 ### Código en el proyecto
 
 ```python
-# app/services/auditoria.py:14-18
-try:
-    db.session.add(bit)
-    db.session.commit()
-except Exception:
-    db.session.rollback()  # Si falla la auditoría, no rompe el flujo principal
+# app/services/bitacora_service.py
+BitacoraService.registrar(modulo, registro_id, accion, estado_nuevo, usuario, detalle)
+db.session.commit()
 ```
 
-```python
-# app/blueprints/core/controllers/divulgacion.py:42-43
-try:
-    publicaciones = Publicacion.query.filter_by(estado='publicado').all()
-except OperationalError:
-    db.session.rollback()
-```
+La tabla de bitácora está enlazada a la base `seguridad`, separada de la base de negocio. Un commit de SQLAlchemy sobre múltiples binds no garantiza atomicidad entre ambas bases; por tanto, un fallo parcial puede dejar negocio y auditoría desincronizados. La bitácora tampoco es inmutable ni exhaustiva: solo refleja cambios instrumentados.
 
 ### Para aprender más
 

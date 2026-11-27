@@ -26,6 +26,7 @@
                 <option value="sensibilizaciones" {% if modulo_actual == 'sensibilizaciones' %}selected{% endif %}>Sensibilizaciones</option>
                 <option value="parametrizacion" {% if modulo_actual == 'parametrizacion' %}selected{% endif %}>Parametrización</option>
                 <option value="geomatica" {% if modulo_actual == 'geomatica' %}selected{% endif %}>Mapas</option>
+                <option value="climaticos" {% if modulo_actual == 'climaticos' %}selected{% endif %}>Mapas climáticos</option>
             </select>
         </form>
     </div>
@@ -64,7 +65,7 @@
                     <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
                         <td class="px-6 py-3.5 font-mono text-xs text-gray-400">#{{ reg.id }}</td>
                         <td class="px-6 py-3.5 font-mono text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">
-                            {{ reg.creado_en.strftime('%Y-%m-%d %H:%M') if reg.creado_en else 'N/D' }}
+                            {{ reg.creado_en|local_datetime }}
                         </td>
                         <td class="px-6 py-3.5 font-medium text-gray-900 dark:text-white whitespace-nowrap">
                             <i data-lucide="user" class="w-3.5 h-3.5 inline mr-1 text-gray-400"></i>{{ reg.usuario }}

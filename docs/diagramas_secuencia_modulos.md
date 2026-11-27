@@ -9,6 +9,8 @@ Nota metodologica:
 - No se incluyen vistas (HTML) como objetos del diagrama.
 - Se modelan actor, controlador, servicios, modelos y base de datos.
 - Se usa destroy cuando el objeto temporal termina su funcion en el flujo.
+- Estos diagramas describen flujos instrumentados de ejemplo, no una cobertura exhaustiva de auditoría. Los eventos se agregan antes del commit de negocio.
+- `BitacoraTransaccion` usa el bind `seguridad`; confirmar negocio y auditoría en bases distintas no es atómico y puede dejar registros desincronizados ante fallos parciales.
 
 ## Modulo: Gestion de Usuarios
 
@@ -173,6 +175,7 @@ sequenceDiagram
     participant Pub as Publicacion
     participant Audit as registrar_accion()
     participant DB as PostgreSQL(sistema)
+    participant AuditDB as PostgreSQL(seguridad)
 
     TE->>DCtrl: GET/POST /admin/divulgacion/nuevo
     DCtrl->>AuthZ: crear_divulgaciones
@@ -197,7 +200,7 @@ sequenceDiagram
         end
         DCtrl->>DB: INSERT publicacion
         DCtrl->>Audit: registrar_accion(Crear)
-        Audit->>DB: INSERT bitacora
+        Audit->>AuditDB: INSERT bitacora
         DCtrl-->>TE: flash success
         destroy NewPub
     end
@@ -214,6 +217,7 @@ sequenceDiagram
     participant Act as Actividad
     participant Audit as registrar_accion()
     participant DB as PostgreSQL(sistema)
+    participant AuditDB as PostgreSQL(seguridad)
 
     TE->>DCtrl: GET/POST /admin/divulgacion/{id}/editar
     DCtrl->>AuthZ: crear_divulgaciones
@@ -239,7 +243,7 @@ sequenceDiagram
             DCtrl->>DB: forzar estado=borrador
         end
         DCtrl->>Audit: registrar_accion(Modificar)
-        Audit->>DB: INSERT bitacora
+        Audit->>AuditDB: INSERT bitacora
         DCtrl-->>TE: flash success
     end
 ```
@@ -255,6 +259,7 @@ sequenceDiagram
     participant Notify as ServicioNotificacion
     participant Audit as registrar_accion()
     participant DB as PostgreSQL(sistema)
+    participant AuditDB as PostgreSQL(seguridad)
 
     AD->>DCtrl: POST /admin/divulgacion/{id}/aprobar
     DCtrl->>AuthZ: aprobar_divulgaciones
@@ -273,7 +278,7 @@ sequenceDiagram
     Notify-->>Event: construir payload de notificacion
     destroy Event
     DCtrl->>Audit: registrar_accion(Modificar)
-    Audit->>DB: INSERT bitacora
+    Audit->>AuditDB: INSERT bitacora
     DCtrl-->>AD: flash success
 ```
 
@@ -287,6 +292,7 @@ sequenceDiagram
     participant Pub as Publicacion
     participant Audit as registrar_accion()
     participant DB as PostgreSQL(sistema)
+    participant AuditDB as PostgreSQL(seguridad)
 
     TE->>DCtrl: POST /admin/divulgacion/{id}/eliminar
     DCtrl->>AuthZ: crear_divulgaciones
@@ -304,7 +310,7 @@ sequenceDiagram
     else autorizado
         DCtrl->>DB: DELETE publicacion
         DCtrl->>Audit: registrar_accion(Eliminar)
-        Audit->>DB: INSERT bitacora
+        Audit->>AuditDB: INSERT bitacora
         DCtrl-->>TE: flash success
     end
 ```

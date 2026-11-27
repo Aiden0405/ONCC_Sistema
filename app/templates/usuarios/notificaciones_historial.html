@@ -12,7 +12,7 @@
                 Bandeja de Notificaciones
             </h1>
             <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                Historial completo de alertas, auditorías operacionales del módulo de usuarios y eventos del sistema.
+                Historial de avisos y notificaciones dirigidos a tu cuenta.
             </p>
         </div>
         <div class="flex items-center gap-3">
@@ -25,7 +25,7 @@
                 </button>
             </form>
             {% endif %}
-            <a href="{{ url_for('dashboard') }}" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 transition-colors">
+            <a href="{{ url_for('dashboard.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 transition-colors">
                 <i data-lucide="arrow-left" class="w-4 h-4"></i>
                 Volver al Monitoreo
             </a>

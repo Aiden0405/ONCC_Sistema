@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+
+{% block title %}{% if modulo %}Editar módulo{% else %}Registrar módulo{% endif %} - ONCC{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-3xl space-y-6">
+    <div class="flex items-center justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-800 dark:text-white">{% if modulo %}Editar módulo{% else %}Registrar módulo{% endif %}</h1>
+            <p class="text-sm text-gray-500 dark:text-gray-400">Define el nombre funcional que se mostrará al organizar los permisos de los roles.</p>
+        </div>
+        <a href="{{ url_for('core.modulo_index') }}" class="inline-flex items-center text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white">
+            <i data-lucide="arrow-left" class="mr-1 h-4 w-4"></i> Volver
+        </a>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+        <div class="rounded-md border p-3 text-sm {% if category == 'error' %}border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300{% else %}border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300{% endif %}">
+            {{ message }}
+        </div>
+        {% endfor %}
+    {% endwith %}
+
+    <div class="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
+        <form method="post" class="space-y-5 p-6">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+                <label for="nombre" class="mb-1 block text-xs font-semibold uppercase text-gray-600 dark:text-gray-400">Nombre del módulo</label>
+                <input id="nombre" name="nombre" value="{{ nombre }}" maxlength="100" minlength="3" required class="w-full rounded-md border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:ring-2 focus:ring-green-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Ejemplos: Actividades, Formaciones, Mapa de riesgo, Usuarios.</p>
+            </div>
+            <div>
+                <label for="descripcion" class="mb-1 block text-xs font-semibold uppercase text-gray-600 dark:text-gray-400">Descripción (opcional)</label>
+                <textarea id="descripcion" name="descripcion" maxlength="500" rows="3" class="w-full rounded-md border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:ring-2 focus:ring-green-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white">{{ descripcion }}</textarea>
+            </div>
+            <div class="flex justify-end border-t border-gray-100 pt-4 dark:border-gray-700">
+                <button type="submit" class="inline-flex items-center rounded-md bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-700">
+                    <i data-lucide="save" class="mr-2 h-4 w-4"></i> {% if modulo %}Guardar cambios{% else %}Registrar módulo{% endif %}
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -6,6 +6,7 @@ from flask_login import login_user, logout_user
 from app import db
 from app.models.usuario import Usuario
 from app.models.password_reset import PasswordReset
+from app.services.bitacora_service import BitacoraService
 from app.utils.validation import validate_new_password
 
 
@@ -30,6 +31,10 @@ class GestorSesion:
         token = secrets.token_urlsafe(24)
         pr = PasswordReset(user_id=u.id, token=token, creado_en=datetime.utcnow())
         db.session.add(pr)
+        BitacoraService.registrar(
+            'Usuarios', u.id_usuario, 'SolicitarRestablecimiento', 'Pendiente',
+            'Sistema', 'Solicitud de restablecimiento creada',
+        )
         db.session.commit()
         return token
 
@@ -48,5 +53,9 @@ class GestorSesion:
 
         user.set_password(nueva_password)
         pr.usado = True
+        BitacoraService.registrar(
+            'Usuarios', user.id_usuario, 'CambiarCredencial', 'Aplicado',
+            'Sistema', 'Credencial restablecida',
+        )
         db.session.commit()
         return True

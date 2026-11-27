@@ -3,7 +3,8 @@ import secrets
 from flask import current_app
 from app import db
 from app.models.usuario import Usuario
-from app.models.role import Permiso, Role, Permission
+from app.models.role import ModuloPermiso, ModuloSistema, Permiso, Role, Permission
+from app.constants import RBAC_MODULES
 
 
 def register_cli_commands(app):
@@ -20,6 +21,7 @@ def register_cli_commands(app):
 
 def do_seed():
     with current_app.app_context():
+        # Roles
         super_role_name = current_app.config.get('SUPER_ROLE_NAME', 'Director Regional')
         director_role = Role.query.filter_by(nombre=super_role_name).first()
         if not director_role:
@@ -36,6 +38,7 @@ def do_seed():
             tecnico_role = Role(nombre='Técnico', descripcion='Operativo de campo')
             db.session.add(tecnico_role)
 
+        # Catálogo técnico único. Los roles solo agrupan estos permisos.
         permisos_base = [
             ('ver_usuarios', 'Consultar usuarios'),
             ('reportes_usuarios', 'Generar reportes de usuarios'),
@@ -129,6 +132,7 @@ def do_seed():
             ('reportes_sensibilizaciones', 'Generar reportes de sensibilizaciones'),
             ('reportes_actividades', 'Generar reportes de actividades'),
             ('consultar_geografia', 'Consultar catálogos geográficos'),
+            # Compatibilidad con instalaciones anteriores.
             ('gestionar_usuarios', 'Compatibilidad: administrar seguridad'),
             ('gestionar_monitoreo', 'Compatibilidad: administrar monitoreo'),
             ('gestionar_actividades', 'Compatibilidad: administrar actividades'),
@@ -158,6 +162,35 @@ def do_seed():
 
         db.session.commit()
 
+        for clave_modulo, datos_modulo in RBAC_MODULES.items():
+            modulo = ModuloSistema.query.filter_by(clave=clave_modulo).first()
+            if not modulo:
+                modulo = ModuloSistema(
+                    clave=clave_modulo,
+                    nombre=datos_modulo['label'],
+                    descripcion=f"Módulo funcional de {datos_modulo['label']}.",
+                )
+                db.session.add(modulo)
+                db.session.flush()
+
+            for accion, nombre_permiso in datos_modulo['permissions'].items():
+                permiso = permisos_creados.get(nombre_permiso)
+                if not permiso:
+                    continue
+                vinculo = ModuloPermiso.query.filter_by(
+                    id_modulo_sistema=modulo.id_modulo_sistema,
+                    id_modulo=permiso.id_modulo,
+                ).first()
+                if not vinculo:
+                    db.session.add(ModuloPermiso(
+                        id_modulo_sistema=modulo.id_modulo_sistema,
+                        id_modulo=permiso.id_modulo,
+                        accion=accion,
+                    ))
+
+        db.session.commit()
+
+        # Administrador conserva la separación operativa: no aprueba publicaciones.
         admin_permisos = [nombre for nombre, _ in permisos_base
                           if nombre not in ('aprobar_divulgaciones', 'publicar_divulgaciones', 'despublicar_divulgaciones')]
         for permiso_nombre in admin_permisos:
@@ -170,6 +203,7 @@ def do_seed():
             if not Permiso.query.filter_by(id_rol=director_role.id_rol, id_modulo=permiso.id_modulo).first():
                 db.session.add(Permiso(id_rol=director_role.id_rol, id_modulo=permiso.id_modulo))
 
+        # Compatibilidad con permisos legados si ya existen en BD
         legacy_permissions = {
             'manage_users': 'gestionar_usuarios',
             'manage_roles': 'gestionar_usuarios',
@@ -183,6 +217,7 @@ def do_seed():
 
         db.session.commit()
 
+        # Crear usuario Director
         director_email = os.environ.get('ADMIN_EMAIL', 'director@oncc.gob.ve')
         director = Usuario.query.filter_by(correo=director_email).first()
         if not director:

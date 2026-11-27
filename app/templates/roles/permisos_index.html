@@ -7,10 +7,18 @@
     
     <div class="flex items-center justify-between mb-2">
         <div>
-            <h1 class="text-2xl font-bold dark:text-white text-gray-800">Catálogo Global de Privilegios</h1>
-            <p class="text-sm dark:text-gray-400 text-gray-500">Catálogo técnico de permisos disponibles para asignar a roles y usuarios</p>
+            <h1 class="text-2xl font-bold dark:text-white text-gray-800">Permisos y acciones</h1>
+            <p class="text-sm dark:text-gray-400 text-gray-500">Acciones disponibles dentro de cada módulo y asignables a roles.</p>
         </div>
         <div class="flex items-center space-x-3">
+            {% if has_permission('registrar_permisos') %}
+            <a href="{{ url_for('core.permiso_nuevo') }}" class="inline-flex items-center rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-green-700">
+                <i data-lucide="plus" class="mr-2 h-4 w-4"></i> Registrar permiso
+            </a>
+            {% endif %}
+            <a href="{{ url_for('core.modulo_index') }}" class="inline-flex items-center rounded-md border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200">
+                Ver módulos
+            </a>
             <a href="{{ url_for('core.rol_index') }}" class="inline-flex items-center px-4 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-white rounded-md shadow-sm transition-colors text-sm font-medium border border-gray-200 dark:border-gray-600">
                 <i data-lucide="arrow-left" class="w-4 h-4 mr-2"></i> Volver a Roles
             </a>
@@ -18,7 +26,11 @@
         </div>
     </div>
 
-    
+    <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-200">
+        <p><strong>Permiso = acción dentro de un módulo.</strong> Por ejemplo, en Usuarios se pueden separar consultar, registrar, modificar y eliminar. Los permisos integrados están protegidos. Un permiso personalizado queda disponible en la matriz de roles; para que proteja una acción, el controlador correspondiente debe comprobar ese permiso.</p>
+    </div>
+
+    <!-- SECCIÓN DE REPORTE PARAMETRIZADO DE PERMISOS -->
     <div class="rounded-xl shadow-sm border p-4 bg-white border-gray-100 dark:bg-gray-800 dark:border-gray-700">
         <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-bold uppercase tracking-wide text-gray-700 dark:text-gray-200">Auditoría del Catálogo</h3>
@@ -46,7 +58,7 @@
                 </select>
             </div>
 
-            {% if current_user.id_rol|int in (1, 2) or current_user.has_permission('reportes_permisos') or current_user.rol == config.SUPER_ROLE_NAME %}
+            {% if has_permission('reportes_permisos') or is_superuser() %}
             <button type="button" onclick="enviarReporteParametrizado()" class="lg:col-span-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md px-4 py-2 text-sm font-medium inline-flex items-center justify-center transition-colors shadow-sm w-full">
                 <i data-lucide="file-text" class="w-4 h-4 mr-2"></i> PDF
             </button>
@@ -68,7 +80,7 @@
     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
         <div class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
             <div>
-                <h3 class="text-sm font-bold uppercase tracking-wide text-green-700 dark:text-green-400">Permisos disponibles</h3>
+                <h3 class="text-sm font-bold uppercase tracking-wide text-green-700 dark:text-green-400">Permisos registrados</h3>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Mostrando bloques de 10 registros por página</p>
             </div>
             <span class="text-xs text-gray-500 dark:text-gray-400 font-mono">Total: {{ pagination.total }} registro(s)</span>
@@ -80,8 +92,10 @@
                     <tr class="text-xs uppercase tracking-wider bg-gray-50 text-gray-500 dark:bg-gray-700/40 dark:text-gray-400">
                         <th class="px-6 py-3 font-semibold">Identificador</th>
                         <th class="px-6 py-3 font-semibold">Slug / Nombre del Permiso</th>
-                        <th class="px-6 py-3 font-semibold">Descripción del Acceso</th>
-                        {% if is_system_superuser() %}<th class="px-6 py-3 text-right">Acción</th>{% endif %}
+                        <th class="px-6 py-3 font-semibold">Descripción</th>
+                        <th class="px-6 py-3 font-semibold">Módulo / acción</th>
+                        <th class="px-6 py-3 font-semibold">Tipo</th>
+                        {% if has_permission('editar_permisos') or has_permission('eliminar_permisos') %}<th class="px-6 py-3 text-right">Acciones</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-700 text-gray-700 dark:text-gray-300">
@@ -98,19 +112,45 @@
                         <td class="px-6 py-4 text-gray-600 dark:text-gray-300 text-xs">
                             {{ p.descripcion or getattr(p, 'descripcion_modulo', '') }}
                         </td>
-                        {% if is_system_superuser() %}
+                        <td class="px-6 py-4 text-xs text-gray-600 dark:text-gray-300">
+                            {% for nombre_modulo, accion in permisos_por_modulo.get(p.id_modulo, []) %}
+                            <span class="mb-1 mr-1 inline-flex rounded bg-gray-100 px-2 py-1 dark:bg-gray-700">{{ nombre_modulo }} / {{ accion|replace('_', ' ')|title }}</span>
+                            {% else %}
+                            <span class="text-gray-400">Sin módulo</span>
+                            {% endfor %}
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap">
+                            {% if p.nombre_modulo in permisos_sistema %}
+                            <span class="rounded-full bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-700 dark:bg-purple-900/20 dark:text-purple-300">Integrado</span>
+                            {% else %}
+                            <span class="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:bg-blue-900/20 dark:text-blue-300">Personalizado</span>
+                            {% endif %}
+                        </td>
+                        {% if has_permission('editar_permisos') or has_permission('eliminar_permisos') %}
                         <td class="px-6 py-4 text-right whitespace-nowrap">
+                            {% if has_permission('editar_permisos') %}
                             <a href="{{ url_for('core.permiso_editar', permiso_id=p.id_modulo) }}" class="inline-flex items-center rounded-md bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-300 dark:hover:bg-blue-900/30 mr-2">
                                 <i data-lucide="edit" class="mr-1 h-3.5 w-3.5"></i> Editar
                             </a>
+                            {% endif %}
+                            {% if p.id_modulo in permisos_eliminables and has_permission('eliminar_permisos') %}
+                            <form action="{{ url_for('core.permiso_eliminar', permiso_id=p.id_modulo) }}" method="post" class="inline" onsubmit="return confirm('¿Eliminar este permiso personalizado? Esta acción no se puede deshacer.');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="inline-flex items-center rounded-md bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 transition-colors hover:bg-red-100 dark:bg-red-900/20 dark:text-red-300">
+                                    <i data-lucide="trash-2" class="mr-1 h-3.5 w-3.5"></i> Eliminar
+                                </button>
+                            </form>
+                            {% elif has_permission('eliminar_permisos') and p.nombre_modulo not in permisos_sistema %}
+                            <span class="text-[11px] text-gray-400" title="Está asignado a roles o tiene excepciones">En uso</span>
+                            {% endif %}
                         </td>
                         {% endif %}
                         
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="{% if is_system_superuser() %}4{% else %}3{% endif %}" class="px-6 py-10 text-center text-gray-500 dark:text-gray-400">
-                            No hay permisos cargados en el catálogo global del ecosistema.
+                        <td colspan="{% if has_permission('editar_permisos') or has_permission('eliminar_permisos') %}6{% else %}5{% endif %}" class="px-6 py-10 text-center text-gray-500 dark:text-gray-400">
+                            No hay permisos cargados en el catálogo.
                         </td>
                     </tr>
                     {% endfor %}
@@ -118,7 +158,7 @@
             </table>
         </div>
 
-        
+        <!-- 🌟 CONTROLES DE PAGINACIÓN -->
         {% if pagination.pages > 1 %}
         <div class="px-6 py-4 bg-gray-50 dark:bg-gray-700/30 border-t border-gray-100 dark:border-gray-700 flex items-center justify-between">
             <span class="text-xs text-gray-500 dark:text-gray-400">
@@ -159,7 +199,7 @@
     </div>
 </div>
 
-
+<!-- Modal Confirmar Generar Reporte PDF -->
 <div id="modal-confirmar-reporte" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm">
     <div class="rounded-xl shadow-xl w-full max-w-md bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 p-6 text-center relative">
         <button onclick="document.getElementById('modal-confirmar-reporte').classList.add('hidden')" class="absolute top-3 right-3 text-gray-400 hover:text-gray-600 dark:hover:text-white transition-colors">
