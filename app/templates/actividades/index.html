@@ -11,9 +11,11 @@
             <p class="text-sm dark:text-gray-400 text-gray-500">Registro operativo de jornadas y seguimiento institucional ONCC</p>
         </div>
         <div class="flex items-center gap-2">
+            {% if has_permission('registrar_actividades') %}
             <a href="{{ url_for('monitoreo.nueva') }}" class="inline-flex items-center justify-center px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md text-sm font-medium shadow-sm transition-colors whitespace-nowrap">
                 <i data-lucide="plus" class="mr-2 w-4 h-4"></i> Registrar Actividad
             </a>
+            {% endif %}
         </div>
     </div>
 
@@ -65,7 +67,7 @@
                 <input type="date" name="hasta" class="w-full border rounded-md p-2 text-sm bg-white dark:bg-gray-700 dark:text-white" aria-label="Hasta">
             </div>
 
-            {% if current_user.id_rol|int in (1, 2) or current_user.has_permission('reportes_actividades') or current_user.rol == config.SUPER_ROLE_NAME %}
+            {% if has_permission('reportes_actividades') or is_superuser() %}
             <!-- 🌟 BOTÓN ÁMBAR UNIFICADO Y VISUALMENTE EQUILIBRADO -->
             <div class="space-y-1">
                 <button type="button" onclick="enviarReporteParametrizado()" class="w-full bg-amber-600 hover:bg-amber-700 text-white rounded-md px-4 py-2 text-sm font-medium inline-flex items-center justify-center transition-colors shadow-sm h-[38px]">
@@ -93,7 +95,18 @@
                 <h3 class="text-sm font-bold uppercase tracking-wide text-green-700 dark:text-green-400">Historial de Despliegues</h3>
                 <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Control de actividades y evidencias registradas</p>
             </div>
-            <span class="text-xs text-gray-500 dark:text-gray-400 font-mono">{{ actividades|length }} registro(s)</span>
+            <div class="flex items-center gap-3">
+                <span class="text-xs text-gray-500 dark:text-gray-400 font-mono">{{ pagination.total }} registro(s)</span>
+                <form method="get" action="{{ url_for('monitoreo.actividades_index') }}" class="flex items-center gap-2">
+                    <label for="actividades-per-page" class="text-xs text-gray-500 dark:text-gray-400">Ver</label>
+                    <select id="actividades-per-page" name="per_page" onchange="this.form.submit()" class="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                        {% for cantidad in per_page_options %}
+                        <option value="{{ cantidad }}" {% if pagination.per_page == cantidad %}selected{% endif %}>{{ cantidad }}</option>
+                        {% endfor %}
+                    </select>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">por página</span>
+                </form>
+            </div>
         </div>
 
         <div class="overflow-x-auto">
@@ -167,6 +180,17 @@
                                 {% else %}bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-300{% endif %}">
                                 {{ estatus_actual }}
                             </span>
+                            {% if has_permission('cambiar_estado_actividades') %}
+                            <form action="{{ url_for('monitoreo.actividades_cambiar_estado', actividad_id=act.id_actividad) }}" method="post" class="mt-1 flex items-center gap-1">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <select name="estado" aria-label="Cambiar estado" class="w-28 rounded border border-gray-300 bg-white p-1 text-[10px] dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                                    {% for estado in estados_actividad %}
+                                    <option value="{{ estado }}" {% if estatus_actual == estado %}selected{% endif %}>{{ estado }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="rounded bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white">Guardar</button>
+                            </form>
+                            {% endif %}
                         </td>
 
                         <td class="px-6 py-4 whitespace-nowrap font-medium text-gray-600 dark:text-gray-400">
@@ -230,16 +254,20 @@
                                 <i data-lucide="eye" class="w-3.5 h-3.5 mr-1"></i> Ver
                             </button>
 
+                            {% if has_permission('editar_actividades') %}
                             <a href="{{ url_for('monitoreo.editar', actividad_id=act.id_actividad) }}" class="inline-flex items-center px-2.5 py-1.5 rounded-md text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 dark:text-blue-300 dark:bg-blue-900/20 transition-colors">
                                 <i data-lucide="edit" class="w-3.5 h-3.5 mr-1"></i> Editar
                             </a>
+                            {% endif %}
                             
+                            {% if has_permission('eliminar_actividades') %}
                             <form action="{{ url_for('monitoreo.eliminar', actividad_id=act.id_actividad) }}" method="post" class="inline" onsubmit="return confirm('¿Seguro que desea eliminar esta actividad?');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="inline-flex items-center px-2.5 py-1.5 rounded-md text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 dark:text-red-300 dark:bg-red-900/20 transition-colors">
                                     <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                                 </button>
                             </form>
+                            {% endif %}
                         </td>
                     </tr>
                     {% else %}
@@ -251,6 +279,19 @@
                     {% endfor %}
                 </tbody>
             </table>
+        </div>
+        <div class="flex items-center justify-between border-t border-gray-100 px-6 py-3 dark:border-gray-700">
+            <span class="text-xs text-gray-500 dark:text-gray-400">
+                Página {{ pagination.page }} de {{ pagination.pages }}
+            </span>
+            <div class="flex gap-2">
+                {% if pagination.has_prev %}
+                <a href="{{ url_for('monitoreo.actividades_index', page=pagination.prev_num, per_page=pagination.per_page) }}" class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700">Anterior</a>
+                {% endif %}
+                {% if pagination.has_next %}
+                <a href="{{ url_for('monitoreo.actividades_index', page=pagination.next_num, per_page=pagination.per_page) }}" class="rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700">Siguiente</a>
+                {% endif %}
+            </div>
         </div>
     </div>
 </div>
@@ -462,23 +503,8 @@ function confirmarGenerarReporte() {
 function enviarReporteParametrizado() {
     abrirModalConfirmarReporte(function() {
         const form = document.getElementById('formReporteParametrizado');
-        
-        // Captura solo los IDs que no están ocultos por si hay filtrado local en la tabla
-        const filas = document.querySelectorAll('tbody tr[data-id]');
-        const ids = [];
-        filas.forEach(function(fila) {
-            if (fila.style.display !== 'none') {
-                ids.push(fila.dataset.id);
-            }
-        });
-
-        // Recoge los parámetros del formulario HTML
         const formData = new FormData(form);
         const params = new URLSearchParams(formData);
-
-        if (ids.length > 0) {
-            params.append('ids', ids.join(','));
-        }
 
         const baseUrl = form.action;
         const finalUrl = baseUrl + '?' + params.toString();

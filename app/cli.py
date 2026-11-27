@@ -3,7 +3,8 @@ import secrets
 from flask import current_app
 from app import db
 from app.models.usuario import Usuario
-from app.models.role import Role, Permission
+from app.models.role import ModuloPermiso, ModuloSistema, Permiso, Role, Permission
+from app.constants import RBAC_MODULES
 
 
 def register_cli_commands(app):
@@ -161,31 +162,58 @@ def do_seed():
 
         db.session.commit()
 
+        for clave_modulo, datos_modulo in RBAC_MODULES.items():
+            modulo = ModuloSistema.query.filter_by(clave=clave_modulo).first()
+            if not modulo:
+                modulo = ModuloSistema(
+                    clave=clave_modulo,
+                    nombre=datos_modulo['label'],
+                    descripcion=f"Módulo funcional de {datos_modulo['label']}.",
+                )
+                db.session.add(modulo)
+                db.session.flush()
+
+            for accion, nombre_permiso in datos_modulo['permissions'].items():
+                permiso = permisos_creados.get(nombre_permiso)
+                if not permiso:
+                    continue
+                vinculo = ModuloPermiso.query.filter_by(
+                    id_modulo_sistema=modulo.id_modulo_sistema,
+                    id_modulo=permiso.id_modulo,
+                ).first()
+                if not vinculo:
+                    db.session.add(ModuloPermiso(
+                        id_modulo_sistema=modulo.id_modulo_sistema,
+                        id_modulo=permiso.id_modulo,
+                        accion=accion,
+                    ))
+
+        db.session.commit()
+
         # Administrador conserva la separación operativa: no aprueba publicaciones.
         admin_permisos = [nombre for nombre, _ in permisos_base
                           if nombre not in ('aprobar_divulgaciones', 'publicar_divulgaciones', 'despublicar_divulgaciones')]
         for permiso_nombre in admin_permisos:
             permiso = permisos_creados[permiso_nombre]
-            if permiso not in admin_role.permissions:
-                admin_role.permissions.append(permiso)
+            if not Permiso.query.filter_by(id_rol=admin_role.id_rol, id_modulo=permiso.id_modulo).first():
+                db.session.add(Permiso(id_rol=admin_role.id_rol, id_modulo=permiso.id_modulo))
 
         for permiso_nombre, _ in permisos_base:
             permiso = permisos_creados[permiso_nombre]
-            if permiso not in director_role.permissions:
-                director_role.permissions.append(permiso)
+            if not Permiso.query.filter_by(id_rol=director_role.id_rol, id_modulo=permiso.id_modulo).first():
+                db.session.add(Permiso(id_rol=director_role.id_rol, id_modulo=permiso.id_modulo))
 
         # Compatibilidad con permisos legados si ya existen en BD
         legacy_permissions = {
             'manage_users': 'gestionar_usuarios',
             'manage_roles': 'gestionar_usuarios',
         }
-        for legacy_name, canonical_name in legacy_permissions.items():
+        for legacy_name in legacy_permissions:
             legacy_perm = Permission.query.filter_by(nombre=legacy_name).first()
-            canonical_perm = permisos_creados[canonical_name]
-            if legacy_perm and legacy_perm not in admin_role.permissions:
-                admin_role.permissions.append(legacy_perm)
-            if legacy_perm and legacy_perm not in director_role.permissions:
-                director_role.permissions.append(legacy_perm)
+            if legacy_perm and not Permiso.query.filter_by(id_rol=admin_role.id_rol, id_modulo=legacy_perm.id_modulo).first():
+                db.session.add(Permiso(id_rol=admin_role.id_rol, id_modulo=legacy_perm.id_modulo))
+            if legacy_perm and not Permiso.query.filter_by(id_rol=director_role.id_rol, id_modulo=legacy_perm.id_modulo).first():
+                db.session.add(Permiso(id_rol=director_role.id_rol, id_modulo=legacy_perm.id_modulo))
 
         db.session.commit()
 

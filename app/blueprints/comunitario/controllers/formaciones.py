@@ -1,6 +1,9 @@
 # app/blueprints/comunitario/controllers/formaciones.py
 import io
+import math
 from datetime import datetime
+from types import SimpleNamespace
+from xml.sax.saxutils import escape
 from flask import flash, redirect, render_template, request, url_for, Response
 from flask_login import login_required, current_user
 
@@ -12,7 +15,6 @@ from reportlab.lib import colors
 from app import db
 from app.blueprints.comunitario import comunitario_bp
 from app.blueprints.comunitario.forms import RegistroComunitarioForm
-from app.blueprints.core.controllers.roles import verificar_permiso_dinamico
 from app.models.esquema_activo import (
     NivelActivo as Nivel,
     InstitucionActiva as Institucion,
@@ -22,104 +24,179 @@ from app.models.actividad import Actividad
 from app.models.bitacora import BitacoraTransaccion
 from app.models.esquema_activo import FormacionActiva as Formacion
 from app.models.tecnico import Tecnico
+from app.constants import ESTADOS_TRANSACCION
 from app.services.notificacion import ServicioNotificacion
-from app.utils.authorization import has_permission
+from app.services.bitacora_service import BitacoraService
+from app.utils.authorization import has_permission, verificar_permiso_dinamico
+from app.utils.validation import normalize_text, parse_positive_int
 
 
-def _cargar_formacion_choices(form):
-    comunidades = Comunidad.query.order_by(Comunidad.nombre_comunidad.asc()).all()
-    form.id_comunidad.choices = [(com.id_comunidad, com.nombre_comunidad) for com in comunidades]
+def _tipos_permitidos(accion):
+    return {
+        tipo
+        for tipo, permiso in (
+            ('FORMACION', f'{accion}_formaciones'),
+            ('SENSIBILIZACION', f'{accion}_sensibilizaciones'),
+        )
+        if has_permission(permiso)
+    }
 
-    niveles = Nivel.query.order_by(Nivel.nombre_nivel.asc()).all()
-    form.id_nivel.choices = [(niv.id_nivel, niv.nombre_nivel) for niv in niveles]
 
-    instituciones = Institucion.query.order_by(Institucion.nombre_institucion.asc()).all()
-    form.id_institucion.choices = [(0, 'No aplica')] + [
-        (inst.id_institucion, inst.nombre_institucion) for inst in instituciones
-    ]
-
-    tecnicos = (
-        Tecnico.query
-        .filter(Tecnico.id_usuario.isnot(None))
-        .order_by(Tecnico.apellidos.asc(), Tecnico.nombres.asc())
+def _cargar_registro_choices(form, tipos_permitidos=None):
+    tipos_permitidos = tipos_permitidos or set()
+    actividades_disponibles = (
+        Actividad.query
+        .outerjoin(Formacion, Actividad.id_actividad == Formacion.id_actividad)
+        .filter(Formacion.id_formacion.is_(None))
+        .filter(Actividad.tipo_actividad.in_(tipos_permitidos))
+        .order_by(Actividad.id_actividad.desc())
         .all()
     )
-    form.tecnico.choices = [(t.id_tecnico, f"{t.nombres} {t.apellidos}") for t in tecnicos]
 
-
-def _cargar_registro_choices(form):
-    comunidades = Comunidad.query.order_by(Comunidad.nombre_comunidad.asc()).all()
-    form.id_comunidad.choices = [(com.id_comunidad, com.nombre_comunidad) for com in comunidades]
-
-    niveles = Nivel.query.order_by(Nivel.nombre_nivel.asc()).all()
-    form.id_nivel.choices = [(niv.id_nivel, niv.nombre_nivel) for niv in niveles]
+    if actividades_disponibles:
+        form.id_actividad.choices = [
+            (a.id_actividad, f"Actividad #{a.id_actividad} - {a.tipo_actividad} ({a.fecha_actividad})") 
+            for a in actividades_disponibles
+        ]
+    else:
+        form.id_actividad.choices = [(0, "No hay actividades disponibles para vincular")]
 
     instituciones = Institucion.query.order_by(Institucion.nombre_institucion.asc()).all()
     form.id_institucion.choices = [(0, 'No aplica')] + [
         (inst.id_institucion, inst.nombre_institucion) for inst in instituciones
     ]
 
-    tecnicos = Tecnico.query.filter(Tecnico.id_usuario.isnot(None)).order_by(
-        Tecnico.apellidos.asc(), Tecnico.nombres.asc()
-    ).all()
+    tecnicos = Tecnico.query.order_by(Tecnico.apellidos.asc(), Tecnico.nombres.asc()).all()
     form.tecnico.choices = [(t.id_tecnico, f"{t.nombres} {t.apellidos}") for t in tecnicos]
+    
+    return actividades_disponibles
+
+
+def _resolver_institucion_destino(tipo_destino, institucion_id, comunidad_id):
+    if tipo_destino == 'COMUNIDAD':
+        return None
+    if tipo_destino != 'INSTITUCION':
+        raise ValueError('El destino seleccionado no es válido.')
+
+    institucion = Institucion.query.get(institucion_id)
+    if not institucion or institucion.id_comunidad != comunidad_id:
+        raise ValueError('Seleccione una institución de la comunidad de la actividad.')
+    return institucion.id_institucion
+
+
+def _cargar_estados_registros():
+    estados = {}
+    eventos = (
+        BitacoraTransaccion.query
+        .filter(
+            BitacoraTransaccion.modulo.in_(['formaciones', 'sensibilizaciones']),
+            BitacoraTransaccion.accion.in_(['Crear', 'CambiarEstado']),
+        )
+        .order_by(BitacoraTransaccion.id.desc())
+        .all()
+    )
+    for evento in eventos:
+        estados.setdefault(evento.registro_id, evento.estado_nuevo or 'borrador')
+    return estados
+
+
+def _paginar_lista(registros):
+    per_page = request.args.get('per_page', 8, type=int)
+    if per_page not in {2, 3, 8}:
+        per_page = 8
+    total = len(registros)
+    pages = max(math.ceil(total / per_page), 1)
+    page = min(max(request.args.get('page', 1, type=int), 1), pages)
+    inicio = (page - 1) * per_page
+    paginacion = SimpleNamespace(
+        page=page,
+        per_page=per_page,
+        total=total,
+        pages=pages,
+        has_prev=page > 1,
+        has_next=page < pages,
+        prev_num=page - 1,
+        next_num=page + 1,
+    )
+    return registros[inicio:inicio + per_page], paginacion
 
 
 def _registrar_registro_comunitario(form):
-    tecnico = Tecnico.query.get(form.tecnico.data)
+    actividad_padre = Actividad.query.get(form.id_actividad.data)
+    if not actividad_padre:
+        raise ValueError('Debe vincular la formación a una actividad de campo existente.')
+
+    if actividad_padre.tipo_actividad not in {'FORMACION', 'SENSIBILIZACION'}:
+        raise ValueError('La actividad seleccionada no es de formación ni sensibilización.')
+
+    tecnico_id = form.tecnico.data
+    tecnicos_asignados = {
+        asignacion.id_tecnico for asignacion in actividad_padre.tecnicos_asociados
+    }
+    if tecnico_id not in tecnicos_asignados:
+        raise ValueError('El técnico debe estar asignado a la actividad de origen.')
+
+    tipo_destino = form.tipo_destino.data
+    institucion_id = _resolver_institucion_destino(
+        tipo_destino, form.id_institucion.data, actividad_padre.id_comunidad
+    )
+
+    tecnico = Tecnico.query.get(tecnico_id)
     if tecnico is None:
         raise ValueError('El técnico seleccionado no existe o no está activo.')
 
-    actividad = Actividad(
-        fecha_actividad=form.fecha_actividad.data,
-        tipo_actividad=form.tipo_actividad.data,
-        id_comunidad=form.id_comunidad.data,
-        id_nivel=form.id_nivel.data,
-        id_usuario=current_user.id_usuario,
-    )
-    db.session.add(actividad)
-    db.session.flush()
-
     nombre_tecnico = f"{tecnico.nombres} {tecnico.apellidos}".strip()
-    if form.tipo_actividad.data == 'FORMACION':
-        db.session.add(Formacion(
-            nombre_formacion=f"{form.nombre.data}||{nombre_tecnico}",
-            id_institucion=form.id_institucion.data or None,
-            tipo_destino=form.tipo_destino.data,
-            id_tecnico=form.tecnico.data,
-            id_actividad=actividad.id_actividad,
-            id_nivel=form.id_nivel.data,
-        ))
-    else:
-        db.session.add(Formacion(
-            nombre_formacion=f"{form.nombre.data}||{nombre_tecnico}",
-            id_actividad=actividad.id_actividad,
-            tipo_actividad='SENSIBILIZACION',
-            tipo_destino=form.tipo_destino.data,
-            id_institucion=form.id_institucion.data or None,
-            id_tecnico=form.tecnico.data,
-            id_nivel=form.id_nivel.data,
-        ))
+    
+    formacion = Formacion(
+        nombre_formacion=f"{form.nombre.data}||{nombre_tecnico}",
+        id_institucion=institucion_id,
+        tipo_destino=tipo_destino,
+        id_tecnico=tecnico_id,
+        id_actividad=actividad_padre.id_actividad,
+        id_nivel=actividad_padre.id_nivel,
+        tipo_actividad=actividad_padre.tipo_actividad,
+    )
+    db.session.add(formacion)
+    return formacion
 
-# ==========================================
-# 1. LISTAR Y REGISTRAR (GET y POST)
-# ==========================================
+
 @comunitario_bp.route('/formaciones', methods=['GET', 'POST'])
 @login_required  
 def formaciones_index():
     if not (has_permission('ver_formaciones') or has_permission('ver_sensibilizaciones')):
         verificar_permiso_dinamico('ver_formaciones')
 
+    tipos_visibles = _tipos_permitidos('ver')
     form = RegistroComunitarioForm()
-    _cargar_registro_choices(form)
-    formaciones_procesadas = Formacion.obtener_historial_completo()
+    tipos_creables = _tipos_permitidos('registrar')
+    tipos_reportables = _tipos_permitidos('reportes')
+    act_disponibles = _cargar_registro_choices(form, tipos_creables)
+    formaciones_procesadas = [
+        registro
+        for registro in Formacion.obtener_historial_completo()
+        if registro['tipo'] in tipos_visibles
+    ]
+    estados = _cargar_estados_registros()
+    for registro in formaciones_procesadas:
+        registro['estado'] = estados.get(registro['id_formacion'], 'borrador')
+    formaciones_procesadas, pagination = _paginar_lista(formaciones_procesadas)
+    instituciones = Institucion.query.all()
+    comunidades = Comunidad.query.order_by(Comunidad.nombre_comunidad.asc()).all()
+    niveles = Nivel.query.order_by(Nivel.nombre_nivel.asc()).all()
 
     return render_template(
         'formaciones/index.html', 
         form=form,
-        sensibilizacion_form=None,
         formaciones=formaciones_procesadas,
-        sensibilizaciones=[],
+        actividades_disponibles=act_disponibles,
+        instituciones=instituciones,
+        comunidades=comunidades,
+        niveles=niveles,
+        tipos_creables=tipos_creables,
+        tipos_reportables=tipos_reportables,
+        estados_transaccion=ESTADOS_TRANSACCION,
+        pagination=pagination,
+        per_page_options=(2, 3, 8),
     )
 
 
@@ -129,7 +206,12 @@ def formaciones_reporte():
     if not (has_permission('reportes_formaciones') or has_permission('reportes_sensibilizaciones')):
         verificar_permiso_dinamico('reportes_formaciones')
 
-    registros = Formacion.obtener_historial_completo()
+    tipos_reportables = _tipos_permitidos('reportes')
+    registros = [
+        registro
+        for registro in Formacion.obtener_historial_completo()
+        if registro['tipo'] in tipos_reportables
+    ]
     
     ids_param = request.args.get('ids')
     if ids_param:
@@ -147,13 +229,9 @@ def formaciones_reporte():
     anio = request.args.get('anio', type=int)
     estado = request.args.get('estado')
     
-    estados = {}
-    for bitacora in BitacoraTransaccion.query.filter_by(modulo='actividades').order_by(BitacoraTransaccion.id.desc()).all():
-        estados.setdefault(bitacora.registro_id, bitacora.estado_nuevo or 'Completado')
+    estados = _cargar_estados_registros()
 
-    # 🌟 MEJORA: Filtro de fechas robusto para strings
     def coincide(registro):
-        # Convertimos la fecha de la DB a string (YYYY-MM-DD) por seguridad
         fecha_str = str(registro.get('fecha_actividad_cruda', '')) 
         
         return (
@@ -163,15 +241,13 @@ def formaciones_reporte():
             and (not tipo or registro.get('tipo') == tipo)
             and (not desde or fecha_str >= desde)
             and (not hasta or fecha_str <= hasta)
-            # Para filtrado manual por Mes o Año si se enviaran:
             and (not mes or (len(fecha_str) >= 7 and int(fecha_str[5:7]) == mes))
             and (not anio or (len(fecha_str) >= 4 and int(fecha_str[0:4]) == anio))
-            and (not estado or estados.get(registro.get('id_actividad'), 'Completado') == estado)
+            and (not estado or estados.get(registro.get('id_formacion'), 'borrador') == estado)
         )
 
     filas_filtradas = [r for r in registros if coincide(r)]
 
-    # 🌟 GENERACIÓN DE PDF ORDENADA Y AJUSTADA
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=landscape(letter), rightMargin=25, leftMargin=25, topMargin=25, bottomMargin=25)
     elements = []
@@ -203,15 +279,15 @@ def formaciones_reporte():
     for reg in filas_filtradas:
         destino_str = f"Inst: {reg.get('nombre_institucion', '')}" if reg.get('tipo_destino') == 'INSTITUCION' else f"Com: {reg.get('nombre_comunidad', '')}"
         table_data.append([
-            Paragraph(str(reg.get('tipo', '')), body_cell_style),
+            Paragraph(escape(str(reg.get('tipo', ''))), body_cell_style),
             Paragraph(f"#{reg.get('id_formacion', '')}", body_cell_style),
-            Paragraph(str(reg.get('tema', '')), body_cell_style),
-            Paragraph(str(reg.get('tecnico', '')), body_cell_style),
-            Paragraph(str(reg.get('tipo_destino', '')), body_cell_style),
-            Paragraph(destino_str, body_cell_style),
-            Paragraph(str(reg.get('fecha_actividad_cruda', '')), body_cell_style),
-            Paragraph(str(reg.get('nombre_nivel', '')), body_cell_style),
-            Paragraph(str(estados.get(reg.get('id_actividad'), 'Completado')), body_cell_style)
+            Paragraph(escape(str(reg.get('tema', ''))), body_cell_style),
+            Paragraph(escape(str(reg.get('tecnico', ''))), body_cell_style),
+            Paragraph(escape(str(reg.get('tipo_destino', ''))), body_cell_style),
+            Paragraph(escape(destino_str), body_cell_style),
+            Paragraph(escape(str(reg.get('fecha_actividad_cruda', ''))), body_cell_style),
+            Paragraph(escape(str(reg.get('nombre_nivel', ''))), body_cell_style),
+            Paragraph(escape(str(estados.get(reg.get('id_formacion'), 'borrador'))), body_cell_style)
         ])
         
     t = Table(table_data, colWidths=[65, 32, 140, 110, 65, 150, 65, 80, 65])
@@ -241,16 +317,47 @@ def formacion_nuevo():
         verificar_permiso_dinamico('registrar_formaciones')
 
     form = RegistroComunitarioForm()
-    _cargar_registro_choices(form)
+    tipos_creables = _tipos_permitidos('registrar')
+    tipos_reportables = _tipos_permitidos('reportes')
+    act_disponibles = _cargar_registro_choices(form, tipos_creables)
+    instituciones = Institucion.query.all()
+    comunidades = Comunidad.query.order_by(Comunidad.nombre_comunidad.asc()).all()
+    niveles = Nivel.query.order_by(Nivel.nombre_nivel.asc()).all()
 
     if request.method == 'POST' and form.validate_on_submit():
+        actividad_padre = Actividad.query.get(form.id_actividad.data)
+        if actividad_padre:
+            permiso_creacion = (
+                'registrar_sensibilizaciones'
+                if actividad_padre.tipo_actividad == 'SENSIBILIZACION'
+                else 'registrar_formaciones'
+            )
+            verificar_permiso_dinamico(permiso_creacion)
+
         try:
-            _registrar_registro_comunitario(form)
+            if not actividad_padre:
+                raise ValueError('Debe vincular la formación a una actividad de campo existente.')
+
+            formacion = _registrar_registro_comunitario(form)
+            db.session.flush()
+            modulo_auditoria = (
+                'sensibilizaciones'
+                if formacion.tipo_actividad == 'SENSIBILIZACION'
+                else 'formaciones'
+            )
+            BitacoraService.registrar(
+                modulo_auditoria, formacion.id_formacion, 'Crear', 'borrador',
+                current_user.nombre_usuario, 'Registro comunitario creado'
+            )
             db.session.commit()
-            es_formacion = form.tipo_actividad.data == 'FORMACION'
+            
+            actividad_padre = Actividad.query.get(form.id_actividad.data)
+            es_formacion = actividad_padre.tipo_actividad == 'FORMACION'
+            
             modulo = 'gestionar_formaciones' if es_formacion else 'gestionar_sensibilizaciones'
             categoria = 'Formaciones' if es_formacion else 'Sensibilizaciones'
             etiqueta = 'formación' if es_formacion else 'sensibilización'
+            
             mensaje = f'Se registró una nueva {etiqueta} comunitaria.'
             ServicioNotificacion.notificar_por_permiso(modulo, mensaje, emisor_id=current_user.id_usuario)
             ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria=categoria)
@@ -260,62 +367,92 @@ def formacion_nuevo():
             db.session.rollback()
             flash(f'Error al registrar la formación: {str(e)}', 'error')
 
-    formaciones_procesadas = Formacion.obtener_historial_completo()
+    formaciones_procesadas = [
+        registro
+        for registro in Formacion.obtener_historial_completo()
+        if registro['tipo'] in _tipos_permitidos('ver')
+    ]
+    estados = _cargar_estados_registros()
+    for registro in formaciones_procesadas:
+        registro['estado'] = estados.get(registro['id_formacion'], 'borrador')
+    formaciones_procesadas, pagination = _paginar_lista(formaciones_procesadas)
     return render_template(
         'formaciones/index.html',
         form=form,
-        sensibilizacion_form=None,
         formaciones=formaciones_procesadas,
-        sensibilizaciones=[],
+        actividades_disponibles=act_disponibles,
+        instituciones=instituciones,
+        comunidades=comunidades,
+        niveles=niveles,
+        tipos_creables=tipos_creables,
+        tipos_reportables=tipos_reportables,
+        estados_transaccion=ESTADOS_TRANSACCION,
+        pagination=pagination,
+        per_page_options=(2, 3, 8),
     )
 
 
-# ==========================================
-# 2. MODIFICAR / ACTUALIZAR (POST)
-# ==========================================
 @comunitario_bp.route('/formaciones/editar/<int:id_formacion>', methods=['POST'])
 @login_required
 def formacion_editar(id_formacion):
-    permiso_edicion = 'editar_sensibilizaciones' if Formacion.query.get_or_404(id_formacion).tipo_actividad == 'SENSIBILIZACION' else 'editar_formaciones'
+    formacion = Formacion.query.get_or_404(id_formacion)
+    permiso_edicion = (
+        'editar_sensibilizaciones'
+        if formacion.tipo_actividad == 'SENSIBILIZACION'
+        else 'editar_formaciones'
+    )
     verificar_permiso_dinamico(permiso_edicion)
 
-    formacion = Formacion.query.get_or_404(id_formacion)
-    actividad = Actividad.query.get(formacion.id_actividad)
-
-    tema_nuevo = request.form.get('edit_nombre_formacion')
-    id_tecnico_nuevo = request.form.get('edit_tecnico')
-    fecha_nueva = request.form.get('edit_fecha')
-    id_comunidad_nueva = request.form.get('edit_id_comunidad')
-    id_inst_nueva = request.form.get('edit_id_institucion')
-    id_nivel_nuevo = request.form.get('edit_id_nivel')
-    tipo_destino_nuevo = request.form.get('edit_tipo_destino') or formacion.tipo_destino
-
     try:
-        tecnico_nuevo = None
-        if id_tecnico_nuevo:
-            tecnico_selected = Tecnico.query.get(int(id_tecnico_nuevo))
-            if tecnico_selected is None:
-                raise ValueError('El técnico seleccionado no existe.')
-            tecnico_nuevo = f"{tecnico_selected.nombres} {tecnico_selected.apellidos}".strip()
+        actividad = formacion.actividad
+        tema_nuevo = normalize_text(
+            request.form.get('edit_nombre_formacion', ''),
+            max_length=180,
+            field='El tema o campaña',
+        )
+        id_tecnico_nuevo = parse_positive_int(
+            request.form.get('edit_tecnico'), field='El técnico'
+        )
+        tecnico_nuevo = Tecnico.query.get(id_tecnico_nuevo)
+        if tecnico_nuevo is None:
+            raise ValueError('El técnico seleccionado no existe.')
 
-        if fecha_nueva:
-            actividad.fecha_actividad = datetime.strptime(fecha_nueva, '%Y-%m-%d').date()
-        if id_comunidad_nueva:
-            actividad.id_comunidad = int(id_comunidad_nueva)
-        if id_nivel_nuevo:
-            actividad.id_nivel = int(id_nivel_nuevo)
+        tipo_destino_nuevo = request.form.get('edit_tipo_destino')
+        id_institucion_nueva = request.form.get('edit_id_institucion', type=int) or 0
+        institucion_id = _resolver_institucion_destino(
+            tipo_destino_nuevo, id_institucion_nueva, actividad.id_comunidad
+        )
 
-        formacion.nombre_formacion = f"{tema_nuevo}||{tecnico_nuevo or getattr(formacion, 'tecnico_real', '')}"
-        formacion.id_nivel = actividad.id_nivel
+        formacion.nombre_formacion = (
+            f"{tema_nuevo}||{tecnico_nuevo.nombres} {tecnico_nuevo.apellidos}".strip()
+        )
         formacion.tipo_destino = tipo_destino_nuevo
-        formacion.id_tecnico = int(id_tecnico_nuevo) if id_tecnico_nuevo else formacion.id_tecnico
-        formacion.id_institucion = int(id_inst_nueva) if id_inst_nueva and int(id_inst_nueva) > 0 else None
+        formacion.id_tecnico = tecnico_nuevo.id_tecnico
+        formacion.id_institucion = institucion_id
 
+        modulo_auditoria = (
+            'sensibilizaciones'
+            if formacion.tipo_actividad == 'SENSIBILIZACION'
+            else 'formaciones'
+        )
+        BitacoraService.registrar(
+            modulo_auditoria, formacion.id_formacion, 'Modificar', 'Actualizado',
+            current_user.nombre_usuario, 'Registro comunitario actualizado'
+        )
         db.session.commit()
-        mensaje = f'Se actualizó la formación #{id_formacion}.'
-        ServicioNotificacion.notificar_por_permiso('gestionar_formaciones', mensaje, emisor_id=current_user.id_usuario)
-        ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Formaciones')
-        flash('Formación actualizada correctamente.', 'success')
+        es_formacion = formacion.tipo_actividad == 'FORMACION'
+        mensaje = f'Se actualizó el registro #{id_formacion}.'
+        permiso_notificacion = (
+            'gestionar_formaciones' if es_formacion else 'gestionar_sensibilizaciones'
+        )
+        categoria = 'Formaciones' if es_formacion else 'Sensibilizaciones'
+        ServicioNotificacion.notificar_por_permiso(
+            permiso_notificacion, mensaje, emisor_id=current_user.id_usuario
+        )
+        ServicioNotificacion.crear_aviso(
+            id_usuario=current_user.id_usuario, mensaje=mensaje, categoria=categoria
+        )
+        flash('Registro actualizado correctamente.', 'success')
     except Exception as e:
         db.session.rollback()
         flash(f'Error al modificar: {str(e)}', 'error')
@@ -323,27 +460,29 @@ def formacion_editar(id_formacion):
     return redirect(url_for('comunitario.formaciones_index'))
 
 
-# ==========================================
-# 3. ELIMINAR (POST)
-# ==========================================
 @comunitario_bp.route('/formaciones/eliminar/<int:id_formacion>', methods=['POST'])
 @login_required
 def formacion_eliminar(id_formacion):
     formacion = Formacion.query.get_or_404(id_formacion)
     permiso_eliminacion = 'eliminar_sensibilizaciones' if formacion.tipo_actividad == 'SENSIBILIZACION' else 'eliminar_formaciones'
     verificar_permiso_dinamico(permiso_eliminacion)
-    actividad = Actividad.query.get(formacion.id_actividad)
-
+    
     try:
+        modulo_auditoria = (
+            'sensibilizaciones'
+            if formacion.tipo_actividad == 'SENSIBILIZACION'
+            else 'formaciones'
+        )
+        BitacoraService.registrar(
+            modulo_auditoria, formacion.id_formacion, 'Eliminar', None,
+            current_user.nombre_usuario, 'Registro comunitario eliminado'
+        )
         db.session.delete(formacion)
-        if actividad:
-            db.session.delete(actividad)
-            
         db.session.commit()
         mensaje = f'Se eliminó la formación #{id_formacion}.'
         ServicioNotificacion.notificar_por_permiso('gestionar_formaciones', mensaje, emisor_id=current_user.id_usuario)
         ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Formaciones')
-        flash('Formación eliminada del historial.', 'success')
+        flash('Formación eliminada del historial (La actividad base se mantiene).', 'success')
     except Exception as e:
         db.session.rollback()
         flash(f'Error al eliminar: {str(e)}', 'error')
@@ -351,17 +490,35 @@ def formacion_eliminar(id_formacion):
     return redirect(url_for('comunitario.formaciones_index'))
 
 
-# ==========================================
-# 4. CAMBIAR ESTADO (Compatibilidad)
-# ==========================================
 @comunitario_bp.route('/formaciones/cambiar_estado/<int:id_formacion>', methods=['POST'])
 @login_required
 def formacion_cambiar_estado(id_formacion):
-    verificar_permiso_dinamico('cambiar_estado_formaciones')
-        
+    formacion = Formacion.query.get_or_404(id_formacion)
+    permiso_estado = (
+        'cambiar_estado_sensibilizaciones'
+        if formacion.tipo_actividad == 'SENSIBILIZACION'
+        else 'cambiar_estado_formaciones'
+    )
+    verificar_permiso_dinamico(permiso_estado)
+
+    nuevo_estado = request.form.get('estado')
+    if nuevo_estado not in ESTADOS_TRANSACCION:
+        flash('El estado seleccionado no es válido.', 'error')
+        return redirect(url_for('comunitario.formaciones_index'))
+
     try:
-        flash('Estado de la formación actualizado (Simulado).', 'success')
+        modulo = (
+            'sensibilizaciones'
+            if formacion.tipo_actividad == 'SENSIBILIZACION'
+            else 'formaciones'
+        )
+        BitacoraService.registrar(
+            modulo, formacion.id_formacion, 'CambiarEstado', nuevo_estado,
+            current_user.nombre_usuario, 'Estado del registro comunitario actualizado',
+        )
+        db.session.commit()
+        flash('Estado actualizado correctamente.', 'success')
     except Exception as e:
+        db.session.rollback()
         flash(f'Error al cambiar estado: {str(e)}', 'error')
-        
     return redirect(url_for('comunitario.formaciones_index'))

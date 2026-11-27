@@ -1,11 +1,14 @@
 # app/blueprints/monitoreo/controllers/actividades.py
 import os
 import io
+import uuid
 from datetime import datetime
+from xml.sax.saxutils import escape
 
 from flask import current_app, flash, redirect, render_template, request, url_for, Response
 from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
+from sqlalchemy import text
 
 from reportlab.lib.pagesizes import letter, landscape
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
@@ -21,9 +24,9 @@ from app.models.tecnico import Tecnico
 from app.models.esquema_activo import ComunidadActiva as Comunidad
 from app.models.esquema_activo import NivelActivo as Nivel
 from app.blueprints.core.forms import ActividadForm
-from app.blueprints.core.controllers.roles import verificar_permiso_dinamico
 from app.services.notificacion import ServicioNotificacion
-from app.services.reportes import respuesta_csv
+from app.services.bitacora_service import BitacoraService
+from app.utils.authorization import verificar_permiso_dinamico
 from app.utils.validation import normalize_text, parse_positive_int
 
 
@@ -37,7 +40,9 @@ def _guardar_archivo(archivo, carpeta):
         'fotos_actividad': {'jpg', 'jpeg', 'png', 'webp'},
     }.get(carpeta, set())
     if not nombre_archivo or '.' not in nombre_archivo or nombre_archivo.rsplit('.', 1)[1].lower() not in extensiones:
-        return None
+        raise ValueError('El archivo no tiene un formato permitido para este campo.')
+    extension = nombre_archivo.rsplit('.', 1)[1].lower()
+    nombre_archivo = f'{uuid.uuid4().hex}.{extension}'
     destino = os.path.join(current_app.root_path, 'static', 'uploads', carpeta)
     os.makedirs(destino, exist_ok=True)
     ruta_completa = os.path.join(destino, nombre_archivo)
@@ -58,6 +63,18 @@ def _cargar_tecnicos(form):
         form.tecnico_responsable.choices = [(0, 'No hay técnicos registrados')]
 
 
+def _obtener_datos_geograficos():
+    """Consulta jerárquica para alimentar los desplegables en cascada."""
+    estados = db.session.execute(text("SELECT id_estado, nombre_estado FROM estado ORDER BY nombre_estado ASC;")).fetchall()
+    municipios = db.session.execute(text("SELECT id_municipio, id_estado, nombre_municipio FROM municipio ORDER BY nombre_municipio ASC;")).fetchall()
+    parroquias = db.session.execute(text("SELECT id_parroquia, id_municipio, nombre_parroquia FROM parroquia ORDER BY nombre_parroquia ASC;")).fetchall()
+    
+    comunidades = db.session.query(Comunidad).join(Comunidad.parroquia).order_by(Comunidad.nombre_comunidad.asc()).all()
+    niveles = Nivel.query.order_by(Nivel.nombre_nivel.asc()).all()
+    
+    return estados, municipios, parroquias, comunidades, niveles
+
+
 # ==============================================================================
 # 1. READ (HISTORIAL DE ACTIVIDADES Y REPORTES)
 # ==============================================================================
@@ -65,7 +82,19 @@ def _cargar_tecnicos(form):
 @login_required
 def actividades_index():
     verificar_permiso_dinamico('ver_actividades')
-    actividades = Actividad.query.order_by(Actividad.fecha_actividad.desc()).all()
+    per_page = request.args.get('per_page', 8, type=int)
+    if per_page not in {2, 3, 8}:
+        per_page = 8
+    page = max(request.args.get('page', 1, type=int), 1)
+    query = Actividad.query.order_by(
+        Actividad.fecha_actividad.desc(),
+        Actividad.id_actividad.desc(),
+    )
+    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+    if page > max(pagination.pages, 1):
+        page = max(pagination.pages, 1)
+        pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+    actividades = pagination.items
     
     for act in actividades:
         ultima_bitacora = BitacoraTransaccion.query.filter_by(modulo='actividades', registro_id=act.id_actividad).order_by(BitacoraTransaccion.id.desc()).first()
@@ -95,7 +124,9 @@ def actividades_index():
         actividades=actividades, 
         estados_actividad=ESTADOS_ACTIVIDAD,
         comunidades=comunidades,
-        niveles=niveles
+        niveles=niveles,
+        pagination=pagination,
+        per_page_options=(2, 3, 8),
     )
 
 
@@ -185,12 +216,12 @@ def actividades_reporte():
 
         table_data.append([
             Paragraph(f"#{act.id_actividad}", body_cell_style),
-            Paragraph(str(act.fecha_actividad) if act.fecha_actividad else 'N/D', body_cell_style),
-            Paragraph(str(act.tipo_actividad), body_cell_style),
-            Paragraph(nombre_act, body_cell_style),
-            Paragraph(estatus, body_cell_style),
-            Paragraph(tecnico_txt, body_cell_style),
-            Paragraph(comunidad_txt, body_cell_style)
+            Paragraph(escape(str(act.fecha_actividad)) if act.fecha_actividad else 'N/D', body_cell_style),
+            Paragraph(escape(str(act.tipo_actividad)), body_cell_style),
+            Paragraph(escape(str(nombre_act)), body_cell_style),
+            Paragraph(escape(str(estatus)), body_cell_style),
+            Paragraph(escape(str(tecnico_txt)), body_cell_style),
+            Paragraph(escape(str(comunidad_txt)), body_cell_style)
         ])
         
     t = Table(table_data, colWidths=[40, 70, 95, 230, 80, 110, 117])
@@ -223,13 +254,13 @@ def nueva():
     form = ActividadForm()
     _cargar_tecnicos(form)
     
-    comunidades = Comunidad.query.order_by(Comunidad.nombre_comunidad.asc()).all()
-    niveles = Nivel.query.order_by(Nivel.nombre_nivel.asc()).all()
+    estados, municipios, parroquias, comunidades, niveles = _obtener_datos_geograficos()
     
     if request.method == 'POST':
         fecha = request.form.get('fecha', '').strip()
         nombre_actividad = request.form.get('actividad', '').strip()
         area = request.form.get('area', 'MONITOREO').strip()
+        estado_operativo = request.form.get('estado_actividad', 'Planificada')
         
         try:
             id_tecnico = int(form.tecnico_responsable.data or 0)
@@ -244,24 +275,29 @@ def nueva():
             poblacion = int(request.form.get('poblacion', 0) or 0)
             if poblacion < 0 or poblacion > 100000000:
                 raise ValueError('La población debe ser un número entre 0 y 100000000.')
-        except (ValueError, TypeError):
-            flash('Debe completar el nombre de la actividad y la fecha.', 'error')
-            return render_template('actividades/formulario.html', form=form, comunidades=comunidades, niveles=niveles)
+            if area not in {'MONITOREO', 'FORMACION', 'SENSIBILIZACION'}:
+                raise ValueError('El área seleccionada no es válida.')
+            if estado_operativo not in ESTADOS_ACTIVIDAD:
+                raise ValueError('El estado operativo seleccionado no es válido.')
+            if not Tecnico.query.get(id_tecnico):
+                raise ValueError('Debe seleccionar un técnico responsable válido.')
+            if not Comunidad.query.get(comunidad_id) or not Nivel.query.get(nivel_id):
+                raise ValueError('La comunidad o el nivel seleccionado no existe.')
+        except (ValueError, TypeError) as error:
+            flash(str(error) or 'Debe completar los campos obligatorios de la actividad.', 'error')
+            return render_template('actividades/formulario.html', form=form, estados=estados, municipios=municipios, parroquias=parroquias, comunidades=comunidades, niveles=niveles)
 
         try:
             user_id = getattr(current_user, 'id_usuario', None) or getattr(current_user, 'id', 1)
-
-            # Soportar MAPA_RIESGO en los tipos permitidos
-            tipos_permitidos = ['MONITOREO', 'FORMACION', 'SENSIBILIZACION', 'MAPA_RIESGO']
-            tipo_final = area if area in tipos_permitidos else 'MONITOREO'
+            archivos_subidos = 0
 
             nueva_actividad = Actividad(
                 fecha_actividad=fecha_actividad,
-                tipo_actividad=tipo_final,
+                tipo_actividad=area,
                 id_comunidad=comunidad_id,
                 id_nivel=nivel_id,
                 id_usuario=user_id,
-                descripcion=nombre_actividad if tipo_final == 'MAPA_RIESGO' else (request.form.get('descripcion', '').strip() or None),
+                descripcion=nombre_actividad if area == 'MAPA_RIESGO' else (request.form.get('descripcion', '').strip() or None),
                 poblacion=poblacion,
                 acuerdos=request.form.get('acuerdos', '').strip() or None,
             )
@@ -269,6 +305,7 @@ def nueva():
             minuta_pdf = _guardar_archivo(request.files.get('minuta_archivo'), 'minutas')
             if minuta_pdf:
                 nueva_actividad.minuta_archivo = minuta_pdf
+                archivos_subidos += 1
 
             db.session.add(nueva_actividad)
             db.session.flush()
@@ -286,6 +323,7 @@ def nueva():
             for foto in request.files.getlist('fotos_archivos'):
                 ruta_foto = _guardar_archivo(foto, 'fotos_actividad')
                 if ruta_foto:
+                    archivos_subidos += 1
                     rutas_fotos = [ruta for ruta in (nueva_actividad.fotos_archivos or '').split(', ') if ruta]
                     rutas_fotos.append(ruta_foto)
                     nueva_actividad.fotos_archivos = ', '.join(rutas_fotos)
@@ -294,15 +332,17 @@ def nueva():
                     db.session.flush()
                     db.session.add(ImagenesActividad(id_imagen=nueva_img.id_imagen, id_actividad=nueva_actividad.id_actividad))
 
-            estado_operativo = request.form.get('estado_actividad', 'Planificada')
-            db.session.add(BitacoraTransaccion(
-                modulo='actividades',
-                registro_id=nueva_actividad.id_actividad,
-                accion='creacion',
-                estado_nuevo=estado_operativo,
-                usuario=getattr(current_user, 'nombre_usuario', 'Usuario Activo'),
-                detalle=f'Actividad {nueva_actividad.tipo_actividad} registrada en {estado_operativo}'
-            ))
+            BitacoraService.registrar(
+                'actividades', nueva_actividad.id_actividad, 'creacion',
+                estado_operativo, getattr(current_user, 'nombre_usuario', 'Usuario Activo'),
+                f'Actividad {nueva_actividad.tipo_actividad} registrada en {estado_operativo}'
+            )
+            if archivos_subidos:
+                BitacoraService.registrar(
+                    'actividades', nueva_actividad.id_actividad, 'CargarArchivo',
+                    None, getattr(current_user, 'nombre_usuario', 'Usuario Activo'),
+                    f'Se adjuntaron {archivos_subidos} archivo(s) a la actividad'
+                )
 
             db.session.commit()
             mensaje = f'Se registró la actividad #{nueva_actividad.id_actividad}.'
@@ -319,11 +359,11 @@ def nueva():
             db.session.rollback()
             flash(f'Error al registrar la actividad: {str(e)}', 'error')
 
-    return render_template('actividades/formulario.html', form=form, actividad_obj=None, comunidades=comunidades, niveles=niveles)
+    return render_template('actividades/formulario.html', form=form, actividad_obj=None, estados=estados, municipios=municipios, parroquias=parroquias, comunidades=comunidades, niveles=niveles)
 
 
 # ==============================================================================
-# 3. UPDATE (EDITAR ACTIVIDAD - BLINDADO PARA TÍTULOS Y MÓDULOS)
+# 3. UPDATE (EDITAR ACTIVIDAD)
 # ==============================================================================
 @monitoreo_bp.route('/actividades/<int:actividad_id>/editar', methods=['GET', 'POST'])
 @login_required
@@ -333,22 +373,61 @@ def editar(actividad_id):
     form = ActividadForm()
     _cargar_tecnicos(form)
 
-    comunidades = Comunidad.query.order_by(Comunidad.nombre_comunidad.asc()).all()
-    niveles = Nivel.query.order_by(Nivel.nombre_nivel.asc()).all()
+    estados, municipios, parroquias, comunidades, niveles = _obtener_datos_geograficos()
 
     if request.method == 'POST':
         try:
+            archivos_subidos = 0
             with db.session.no_autoflush:
                 fecha_str = request.form.get('fecha', '').strip()
-                if fecha_str:
-                    actividad_obj.fecha_actividad = datetime.strptime(fecha_str, '%Y-%m-%d').date()
+                if not fecha_str:
+                    raise ValueError('La fecha de actividad es obligatoria.')
+                fecha_actividad = datetime.strptime(fecha_str, '%Y-%m-%d').date()
 
                 area_nueva = request.form.get('area', 'MONITOREO').strip()
-                if area_nueva in ['MONITOREO', 'FORMACION', 'SENSIBILIZACION', 'MAPA_RIESGO']:
-                    actividad_obj.tipo_actividad = area_nueva
+                if area_nueva not in {'MONITOREO', 'FORMACION', 'SENSIBILIZACION'}:
+                    raise ValueError('El área seleccionada no es válida.')
 
-                actividad_obj.id_comunidad = int(request.form.get('id_comunidad', 1) or 1)
-                actividad_obj.id_nivel = int(request.form.get('id_nivel', 1) or 1)
+                if (
+                    actividad_obj.formacion_activa_rel
+                    and actividad_obj.formacion_activa_rel.tipo_actividad != area_nueva
+                ):
+                    raise ValueError('No se puede cambiar el área de una actividad ya vinculada a formación o sensibilización.')
+                if actividad_obj.monitoreo and area_nueva != 'MONITOREO':
+                    raise ValueError('No se puede cambiar el área de una actividad que ya tiene un registro de monitoreo.')
+
+                comunidad_id = parse_positive_int(
+                    request.form.get('id_comunidad'), field='La comunidad'
+                )
+                nivel_id = parse_positive_int(
+                    request.form.get('id_nivel'), field='El nivel'
+                )
+                comunidad = Comunidad.query.get(comunidad_id)
+                nivel = Nivel.query.get(nivel_id)
+                if not comunidad or not nivel:
+                    raise ValueError('La comunidad o el nivel seleccionado no existe.')
+                registro_comunitario = actividad_obj.formacion_activa_rel
+                if (
+                    registro_comunitario
+                    and registro_comunitario.tipo_destino == 'INSTITUCION'
+                    and (
+                        not registro_comunitario.institucion
+                        or registro_comunitario.institucion.id_comunidad != comunidad_id
+                    )
+                ):
+                    raise ValueError('La institución vinculada no pertenece a la comunidad seleccionada.')
+
+                estado_operativo = request.form.get('estado_actividad', 'Planificada')
+                if estado_operativo not in ESTADOS_ACTIVIDAD:
+                    raise ValueError('El estado operativo seleccionado no es válido.')
+
+                actividad_obj.fecha_actividad = fecha_actividad
+                actividad_obj.tipo_actividad = area_nueva
+
+                actividad_obj.id_comunidad = comunidad_id
+                actividad_obj.id_nivel = nivel_id
+                if registro_comunitario:
+                    registro_comunitario.id_nivel = nivel_id
                 actividad_obj.descripcion = request.form.get('descripcion', '').strip() or None
                 actividad_obj.poblacion = int(request.form.get('poblacion', 0) or 0)
                 if actividad_obj.poblacion < 0 or actividad_obj.poblacion > 100000000:
@@ -385,19 +464,28 @@ def editar(actividad_id):
                 nueva_minuta = _guardar_archivo(request.files.get('minuta_archivo'), 'minutas')
                 if nueva_minuta:
                     actividad_obj.minuta_archivo = nueva_minuta
+                    archivos_subidos += 1
 
                 try:
                     id_tecnico = int(form.tecnico_responsable.data or 0)
                 except (ValueError, TypeError):
                     id_tecnico = 0
 
-                if id_tecnico > 0:
-                    ActividadTecnico.query.filter_by(id_actividad=actividad_obj.id_actividad).delete()
-                    db.session.add(ActividadTecnico(id_actividad=actividad_obj.id_actividad, id_tecnico=id_tecnico))
+                if not Tecnico.query.get(id_tecnico):
+                    raise ValueError('Debe seleccionar un técnico responsable válido.')
+                ActividadTecnico.query.filter_by(id_actividad=actividad_obj.id_actividad).delete()
+                db.session.add(ActividadTecnico(id_actividad=actividad_obj.id_actividad, id_tecnico=id_tecnico))
+                if registro_comunitario:
+                    tecnico = Tecnico.query.get(id_tecnico)
+                    registro_comunitario.id_tecnico = id_tecnico
+                    registro_comunitario.nombre_formacion = (
+                        f'{registro_comunitario.tema_real}||{tecnico.nombres} {tecnico.apellidos}'
+                    )
 
                 for foto in request.files.getlist('fotos_archivos'):
                     ruta_foto = _guardar_archivo(foto, 'fotos_actividad')
                     if ruta_foto:
+                        archivos_subidos += 1
                         rutas_fotos = [ruta for ruta in (actividad_obj.fotos_archivos or '').split(', ') if ruta]
                         rutas_fotos.append(ruta_foto)
                         actividad_obj.fotos_archivos = ', '.join(rutas_fotos)
@@ -406,15 +494,17 @@ def editar(actividad_id):
                         db.session.flush()
                         db.session.add(ImagenesActividad(id_imagen=nueva_img.id_imagen, id_actividad=actividad_obj.id_actividad))
 
-                estado_operativo = request.form.get('estado_actividad', 'Planificada')
-                db.session.add(BitacoraTransaccion(
-                    modulo='actividades',
-                    registro_id=actividad_obj.id_actividad,
-                    accion='edicion',
-                    estado_nuevo=estado_operativo,
-                    usuario=getattr(current_user, 'nombre_usuario', 'Usuario Activo'),
-                    detalle=f'Actividad {actividad_obj.tipo_actividad} actualizada a {estado_operativo}'
-                ))
+                BitacoraService.registrar(
+                    'actividades', actividad_obj.id_actividad, 'edicion',
+                    estado_operativo, getattr(current_user, 'nombre_usuario', 'Usuario Activo'),
+                    f'Actividad {actividad_obj.tipo_actividad} actualizada a {estado_operativo}'
+                )
+                if archivos_subidos:
+                    BitacoraService.registrar(
+                        'actividades', actividad_obj.id_actividad, 'CargarArchivo',
+                        None, getattr(current_user, 'nombre_usuario', 'Usuario Activo'),
+                        f'Se adjuntaron {archivos_subidos} archivo(s) a la actividad'
+                    )
 
             db.session.commit()
             mensaje = f'Se actualizó la actividad #{actividad_obj.id_actividad}.'
@@ -449,26 +539,10 @@ def editar(actividad_id):
     ultima_bitacora = BitacoraTransaccion.query.filter_by(modulo='actividades', registro_id=actividad_obj.id_actividad).order_by(BitacoraTransaccion.id.desc()).first()
     actividad_obj.estado = ultima_bitacora.estado_nuevo if ultima_bitacora and ultima_bitacora.estado_nuevo else 'Completado'
 
-    if actividad_obj.comunidad and actividad_obj.comunidad.parroquia:
-        actividad_obj.parroquia = actividad_obj.comunidad.parroquia.nombre_parroquia
-        if actividad_obj.comunidad.parroquia.municipio:
-            actividad_obj.municipio = actividad_obj.comunidad.parroquia.municipio.nombre_municipio
-            if actividad_obj.comunidad.parroquia.municipio.estado:
-                actividad_obj.estado_geo = actividad_obj.comunidad.parroquia.municipio.estado.nombre_estado
-            else:
-                actividad_obj.estado_geo = 'Lara'
-        else:
-            actividad_obj.municipio = 'Iribarren'
-            actividad_obj.estado_geo = 'Lara'
-    else:
-        actividad_obj.parroquia = 'Catedral'
-        actividad_obj.municipio = 'Iribarren'
-        actividad_obj.estado_geo = 'Lara'
-
     if actividad_obj.imagenes_asociadas:
         actividad_obj.fotos_archivos = ", ".join([img_rel.imagen.url_imagen for img_rel in actividad_obj.imagenes_asociadas])
 
-    return render_template('actividades/formulario.html', form=form, actividad_obj=actividad_obj, comunidades=comunidades, niveles=niveles)
+    return render_template('actividades/formulario.html', form=form, actividad_obj=actividad_obj, estados=estados, municipios=municipios, parroquias=parroquias, comunidades=comunidades, niveles=niveles)
 
 
 # ==============================================================================
@@ -481,6 +555,12 @@ def eliminar(actividad_id):
     actividad_obj = Actividad.query.get_or_404(actividad_id)
 
     try:
+        tipo_eliminado = actividad_obj.tipo_actividad
+        BitacoraService.registrar(
+            'actividades', actividad_obj.id_actividad, 'eliminacion', None,
+            getattr(current_user, 'nombre_usuario', 'Usuario Activo'),
+            f'Actividad {tipo_eliminado} eliminada'
+        )
         db.session.delete(actividad_obj)
         db.session.commit()
         mensaje = f'Se eliminó la actividad #{actividad_id}.'
@@ -501,5 +581,21 @@ def eliminar(actividad_id):
 @login_required
 def actividades_cambiar_estado(actividad_id):
     verificar_permiso_dinamico('cambiar_estado_actividades')
-    flash('Estado actualizado.', 'success')
+    actividad = Actividad.query.get_or_404(actividad_id)
+    estado = request.form.get('estado')
+    if estado not in ESTADOS_ACTIVIDAD:
+        flash('El estado operativo seleccionado no es válido.', 'error')
+        return redirect(url_for('monitoreo.actividades_index'))
+
+    try:
+        BitacoraService.registrar(
+            'actividades', actividad.id_actividad, 'CambiarEstado', estado,
+            getattr(current_user, 'nombre_usuario', 'Usuario Activo'),
+            'Estado operativo de la actividad actualizado',
+        )
+        db.session.commit()
+        flash('Estado actualizado correctamente.', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'No se pudo actualizar el estado: {str(e)}', 'error')
     return redirect(url_for('monitoreo.actividades_index'))

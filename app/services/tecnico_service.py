@@ -6,6 +6,7 @@ from app import db
 from app.models.role import Role
 from app.models.tecnico import Tecnico
 from app.models.usuario import Usuario
+from app.services.bitacora_service import BitacoraService
 from app.services.notificacion import ServicioNotificacion
 from app.utils.validation import validate_person_text
 
@@ -94,7 +95,7 @@ class TecnicoService:
         return resultado
 
     @staticmethod
-    def crear_tecnico(datos):
+    def crear_tecnico(datos, usuario_auditoria='Sistema'):
         nombre = datos.get('nombre', '').strip()
         correo = datos.get('correo', '').strip().lower()
         cedula = datos.get('cedula', '').strip()
@@ -146,6 +147,12 @@ class TecnicoService:
                 id_usuario=usuario.id_usuario,
             )
             db.session.add(perfil)
+            db.session.flush()
+            BitacoraService.registrar(
+                'tecnicos', perfil.id_tecnico, 'creacion',
+                'Activo' if estatus else 'Inactivo', usuario_auditoria,
+                'Técnico de campo creado',
+            )
             db.session.commit()
             mensaje = f'Se registró el técnico {usuario.nombre_usuario}.'
             ServicioNotificacion.notificar_por_permiso('gestionar_tecnicos', mensaje, emisor_id=usuario.id_usuario)
@@ -157,8 +164,9 @@ class TecnicoService:
         return {'ok': True, 'mensaje': 'Técnico registrado exitosamente.'}
 
     @staticmethod
-    def actualizar_tecnico(tecnico_id, datos):
+    def actualizar_tecnico(tecnico_id, datos, usuario_auditoria='Sistema'):
         usuario = Usuario.query.get_or_404(tecnico_id)
+        estado_anterior = usuario.estatus
 
         nombre = datos.get('nombre', '').strip()
         correo = datos.get('correo', '').strip().lower()
@@ -207,6 +215,19 @@ class TecnicoService:
             db.session.add(perfil)
 
         try:
+            perfil = Tecnico.query.filter_by(id_usuario=usuario.id_usuario).first()
+            id_registro = perfil.id_tecnico if perfil else usuario.id_usuario
+            BitacoraService.registrar(
+                'tecnicos', id_registro, 'modificacion',
+                'Activo' if estatus else 'Inactivo', usuario_auditoria,
+                'Datos del técnico de campo actualizados',
+            )
+            if estado_anterior != estatus:
+                BitacoraService.registrar(
+                    'tecnicos', id_registro, 'ActualizarEstado',
+                    'Activo' if estatus else 'Inactivo', usuario_auditoria,
+                    'Estado del técnico de campo actualizado',
+                )
             db.session.commit()
             mensaje = f'Se actualizó el técnico {usuario.nombre_usuario}.'
             ServicioNotificacion.notificar_por_permiso('gestionar_tecnicos', mensaje, emisor_id=usuario.id_usuario)
@@ -218,9 +239,15 @@ class TecnicoService:
         return {'ok': True, 'mensaje': 'Técnico actualizado exitosamente.'}
 
     @staticmethod
-    def eliminar_tecnico(tecnico_id):
+    def eliminar_tecnico(tecnico_id, usuario_auditoria='Sistema'):
         usuario = Usuario.query.get_or_404(tecnico_id)
         nombre_eliminado = usuario.nombre_usuario
+        perfil = Tecnico.query.filter_by(id_usuario=usuario.id_usuario).first()
+        id_registro = perfil.id_tecnico if perfil else usuario.id_usuario
+        BitacoraService.registrar(
+            'tecnicos', id_registro, 'eliminacion', None, usuario_auditoria,
+            'Técnico de campo eliminado',
+        )
         Tecnico.query.filter_by(id_usuario=usuario.id_usuario).delete()
         db.session.delete(usuario)
         db.session.commit()

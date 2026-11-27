@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+
+{% block title %}Módulos del sistema - ONCC{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-5xl space-y-6">
+    <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-800 dark:text-white">Módulos del sistema</h1>
+            <p class="text-sm text-gray-500 dark:text-gray-400">Catálogo de áreas funcionales que agrupan los permisos asignables a roles.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            {% if has_permission('registrar_permisos') %}
+            <a href="{{ url_for('core.modulo_nuevo') }}" class="inline-flex items-center rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700">
+                <i data-lucide="plus" class="mr-2 h-4 w-4"></i> Registrar módulo
+            </a>
+            {% endif %}
+            <a href="{{ url_for('core.permiso_index') }}" class="inline-flex items-center rounded-md border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200">
+                <i data-lucide="key-round" class="mr-2 h-4 w-4"></i> Ver permisos
+            </a>
+        </div>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+        <div class="rounded-md border p-3 text-sm {% if category == 'error' %}border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300{% else %}border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300{% endif %}">
+            {{ message }}
+        </div>
+        {% endfor %}
+    {% endwith %}
+
+    <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-200">
+        Registra aquí nombres funcionales como <strong>Actividades</strong>, <strong>Formaciones</strong> o <strong>Mapa de riesgo</strong>. Después vincula acciones (consultar, registrar, editar o eliminar) desde <strong>Permisos</strong>; al asignar accesos a un rol aparecerán agrupadas por módulo.
+    </div>
+
+    <div class="overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
+        <div class="border-b border-gray-100 px-6 py-4 dark:border-gray-700">
+            <h2 class="text-sm font-bold uppercase tracking-wide text-green-700 dark:text-green-400">Catálogo de módulos</h2>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Total: {{ modulos|length }} módulo(s)</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-gray-700/40 dark:text-gray-400">
+                    <tr>
+                        <th class="px-5 py-3">Módulo</th>
+                        <th class="px-5 py-3">Descripción</th>
+                        <th class="px-5 py-3">Permisos</th>
+                        <th class="px-5 py-3 text-right">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+                    {% for modulo in modulos %}
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/30">
+                        <td class="px-5 py-4">
+                            <div class="font-semibold text-gray-800 dark:text-gray-100">{{ modulo.nombre }}</div>
+                            <div class="font-mono text-xs text-gray-400">{{ modulo.clave }}</div>
+                        </td>
+                        <td class="px-5 py-4 text-gray-600 dark:text-gray-300">{{ modulo.descripcion or 'Sin descripción' }}</td>
+                        <td class="px-5 py-4 text-gray-600 dark:text-gray-300">{{ modulo.permisos_rel|length }}</td>
+                        <td class="px-5 py-4 text-right whitespace-nowrap">
+                            {% if has_permission('editar_permisos') %}
+                            <a href="{{ url_for('core.modulo_editar', modulo_id=modulo.id_modulo_sistema) }}" class="mr-1 inline-flex items-center rounded-md bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-900/20 dark:text-blue-300">
+                                <i data-lucide="edit" class="mr-1 h-3.5 w-3.5"></i> Editar
+                            </a>
+                            {% endif %}
+                            {% if modulo.clave not in modulos_integrados and not modulo.permisos_rel and has_permission('eliminar_permisos') %}
+                            <form action="{{ url_for('core.modulo_eliminar', modulo_id=modulo.id_modulo_sistema) }}" method="post" class="inline" onsubmit="return confirm('¿Eliminar este módulo vacío?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="inline-flex items-center rounded-md bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-300">
+                                    <i data-lucide="trash-2" class="mr-1 h-3.5 w-3.5"></i> Eliminar
+                                </button>
+                            </form>
+                            {% elif modulo.clave in modulos_integrados %}
+                            <span class="text-xs text-purple-600 dark:text-purple-300">Integrado</span>
+                            {% elif modulo.permisos_rel %}
+                            <span class="text-xs text-gray-400">Tiene permisos vinculados</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="px-5 py-10 text-center text-gray-500">Aún no hay módulos registrados. Ejecute el seed inicial o registre uno nuevo.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

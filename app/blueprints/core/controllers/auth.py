@@ -10,8 +10,10 @@ from app.blueprints.core import core_bp
 from app.blueprints.core.forms import LoginForm, ResetRequestForm, ResetPasswordForm
 from app.models.usuario import Usuario
 from app.services.gestor_sesion import GestorSesion
+from app.services.login_security import LoginSecurityService
 
 gestor = GestorSesion()
+MENSAJE_LOGIN_INVALIDO = 'Credenciales inválidas. Verifique correo y contraseña.'
 
 
 def is_safe_url(target):
@@ -42,49 +44,59 @@ def _recaptcha_valido():
         return False
 
 
+def _respuesta_login_invalido(form, ip, correo):
+    LoginSecurityService.registrar_fallo(ip, correo)
+    flash(MENSAJE_LOGIN_INVALIDO, 'error')
+    return render_template('auth/login.html', form=form)
+
+
 @core_bp.route('/auth/login', methods=['GET', 'POST'])
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for('dashboard'))
+        return redirect(url_for('dashboard.index'))
 
     form = LoginForm()
 
     if form.validate_on_submit():
         correo = (form.correo.data or '').strip().lower()
         password = form.password.data or ''
+        ip = request.remote_addr
+
+        if LoginSecurityService.esta_limitado(ip, correo):
+            flash('Demasiados intentos. Intente nuevamente más tarde.', 'error')
+            return render_template('auth/login.html', form=form), 429
+
         if not _recaptcha_valido():
+            LoginSecurityService.registrar_fallo(ip, correo)
             flash('Complete correctamente la verificación de seguridad.', 'error')
             return render_template('auth/login.html', form=form)
 
         if not correo or not password:
-            flash('Debe ingresar correo y contraseña.', 'error')
-            return render_template('auth/login.html', form=form)
+            return _respuesta_login_invalido(form, ip, correo)
 
         usuario = Usuario.query.filter_by(correo=correo).first()
 
         if not usuario:
-            flash('El correo no está registrado en el sistema.', 'error')
-            return render_template('auth/login.html', form=form)
+            return _respuesta_login_invalido(form, ip, correo)
 
         if not usuario.estatus:
-            flash('El usuario está inactivo. Contacte al administrador.', 'error')
-            return render_template('auth/login.html', form=form)
+            return _respuesta_login_invalido(form, ip, correo)
 
         if usuario.check_password(password):
             gestor.iniciar_sesion(usuario)
             next_page = request.args.get('next') or form.next.data
             if next_page and is_safe_url(next_page):
                 return redirect(next_page)
-            return redirect(url_for('dashboard'))
+            return redirect(url_for('dashboard.index'))
 
-        flash('La contraseña es incorrecta. Intente nuevamente.', 'error')
+        return _respuesta_login_invalido(form, ip, correo)
     elif request.method == 'POST':
         flash('Revise los datos del formulario e intente nuevamente.', 'error')
 
     return render_template('auth/login.html', form=form)
 
 
-@core_bp.route('/auth/logout')
+@core_bp.route('/auth/logout', methods=['POST'])
 @login_required
 def logout():
     gestor.cerrar_sesion()

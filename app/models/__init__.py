@@ -1,5 +1,5 @@
 # === SUBIMOS LA SEGURIDAD AL PRINCIPIO PARA EVITAR QUE FALLE LA TABLA INTERMEDIA ===
-from app.models.role import Role
+from app.models.role import ModuloPermiso, ModuloSistema, Permission, Role
 from app.models.usuario import Usuario
 
 # === EL RESTO DE TUS MODELOS TRANSACCIONALES ===
