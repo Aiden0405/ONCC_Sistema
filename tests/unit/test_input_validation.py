@@ -1,5 +1,8 @@
 import pytest
 
+pytestmark = pytest.mark.unit
+
+from app.blueprints.core.controllers.usuarios import _normalizar_estatus_usuario
 from app.utils.validation import parse_positive_int, validate_password, validate_person_text
 
 
@@ -21,3 +24,14 @@ def test_positive_integer_rejects_invalid_values():
         parse_positive_int('no-numero')
     with pytest.raises(ValueError):
         parse_positive_int('0')
+
+
+@pytest.mark.parametrize('value', ['true', 'false', '2', ''])
+def test_account_status_rejects_values_outside_the_form_choices(value):
+    with pytest.raises(ValueError, match='estado de cuenta'):
+        _normalizar_estatus_usuario(value)
+
+
+def test_account_status_accepts_only_explicit_form_choices():
+    assert _normalizar_estatus_usuario('1') is True
+    assert _normalizar_estatus_usuario('0') is False

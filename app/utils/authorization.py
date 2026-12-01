@@ -117,6 +117,30 @@ def is_superuser():
     return has_full_access_role(getattr(current_user, 'rol', ''))
 
 
+def _expand_permission_names(permission_names):
+    expanded = set(permission_names)
+    for permission_name, fallbacks in PERMISSION_FALLBACKS.items():
+        if expanded.intersection(fallbacks):
+            expanded.add(permission_name)
+    return expanded
+
+
+def usuario_gestionable(usuario):
+    if is_superuser():
+        return True
+    if is_superuser_role(usuario.rol):
+        return False
+
+    permisos_usuario = set(usuario.permission_names)
+    if usuario.role:
+        permisos_usuario.update(
+            permiso.nombre_modulo for permiso in usuario.role.permissions
+        )
+    return _expand_permission_names(permisos_usuario).issubset(
+        _expand_permission_names(current_permission_names())
+    )
+
+
 def current_permission_names():
     if not current_user.is_authenticated:
         return []

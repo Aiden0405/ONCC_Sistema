@@ -28,6 +28,7 @@ from app.constants import KNOWN_PERMISSION_SLUGS, LEGACY_PERMISSION_NAMES, RBAC_
 from app.utils.authorization import (
     has_permission,
     is_superuser_role,
+    usuario_gestionable,
     verificar_permiso_dinamico,
 )
 from app.utils.validation import normalize_text
@@ -499,6 +500,8 @@ def usuario_permiso_excepcion(usuario_id):
     if is_superuser_role(usuario.rol):
         flash('El superusuario tiene acceso total permanente y no admite permisos individuales.', 'error')
         return redirect(url_for('usuario.index'))
+    if not usuario_gestionable(usuario):
+        abort(403)
 
     permiso_id = request.form.get('permiso_id', type=int)
     efecto = request.form.get('efecto')

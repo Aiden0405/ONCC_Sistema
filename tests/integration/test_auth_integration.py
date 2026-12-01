@@ -5,6 +5,8 @@ from app import create_app, db
 from app.models.usuario import Usuario
 from app.models.role import Role
 
+pytestmark = [pytest.mark.integration, pytest.mark.database]
+
 
 @pytest.fixture
 def app():

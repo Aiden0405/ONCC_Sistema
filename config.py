@@ -116,3 +116,15 @@ class Config:
         '6LeIxAcTAAAAAGG-vFI1TnRWxMZNFuojJ4WifJWe',
     )
     RECAPTCHA_VERIFY_URL = 'https://www.google.com/recaptcha/api/siteverify'
+
+    MAIL_SERVER = os.environ.get('MAIL_SERVER', 'sandbox.smtp.mailtrap.io')
+    MAIL_PORT = int(os.environ.get('MAIL_PORT', '2525'))
+    MAIL_USE_TLS = os.environ.get('MAIL_USE_TLS', 'true').strip().lower() == 'true'
+    MAIL_USE_SSL = os.environ.get('MAIL_USE_SSL', 'false').strip().lower() == 'true'
+    MAIL_USERNAME = os.environ.get('MAIL_USERNAME') or None
+    MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD') or None
+    MAIL_DEFAULT_SENDER = os.environ.get(
+        'MAIL_DEFAULT_SENDER',
+        'ONCC Sistema <soporte@oncc.gob.ve>',
+    )
+    PUBLIC_BASE_URL = os.environ.get('PUBLIC_BASE_URL')

@@ -4,7 +4,11 @@ import pytest
 from flask_login import login_user
 from werkzeug.exceptions import Forbidden
 
+pytestmark = [pytest.mark.unit, pytest.mark.security]
+
 from app import create_app
+from app.models.notificacion import Notificacion
+from app.utils import authorization
 from app.blueprints.core.controllers import divulgacion, roles, usuarios
 
 
@@ -55,12 +59,36 @@ def test_user_with_privileged_base_role_is_not_managed_despite_denial_override(m
             ]
         ),
     )
-    monkeypatch.setattr(usuarios, 'is_superuser', lambda: False)
-    monkeypatch.setattr(usuarios, 'is_superuser_role', lambda _name: False)
-    monkeypatch.setattr(usuarios, 'current_permission_names', lambda: ['ver_usuarios'])
+    monkeypatch.setattr(authorization, 'is_superuser', lambda: False)
+    monkeypatch.setattr(authorization, 'is_superuser_role', lambda _name: False)
+    monkeypatch.setattr(
+        authorization,
+        'current_permission_names',
+        lambda: ['ver_usuarios'],
+    )
 
     with app.app_context():
-        assert not usuarios._usuario_gestionable(user)
+        assert not authorization.usuario_gestionable(user)
+
+
+def test_notification_read_error_does_not_expose_database_details(monkeypatch):
+    app = create_app()
+
+    class FailingQuery:
+        def filter(self, *_criteria):
+            raise RuntimeError('sensitive database detail')
+
+    with app.app_context():
+        monkeypatch.setattr(Notificacion, 'query', FailingQuery())
+        monkeypatch.setattr(usuarios.db.session, 'rollback', lambda: None)
+
+        with app.test_request_context('/admin/notificaciones/leer', method='POST'):
+            login_user(AuthenticatedUser())
+            response, status = usuarios.marcar_notificaciones_leidas()
+
+    assert status == 500
+    assert response['message'] == 'No se pudieron actualizar las notificaciones.'
+    assert 'sensitive database detail' not in response['message']
 
 
 @pytest.mark.parametrize(
@@ -223,7 +251,12 @@ def test_role_matrix_cannot_modify_role_with_permissions_operator_lacks(monkeypa
 
 def test_role_permission_exception_cannot_grant_privilege_operator_lacks(monkeypatch):
     app = create_app()
-    target_user = SimpleNamespace(id_usuario=33, rol='Tecnico', role=None)
+    target_user = SimpleNamespace(
+        id_usuario=33,
+        rol='Tecnico',
+        role=None,
+        permission_names=[],
+    )
     permission = SimpleNamespace(id_modulo=12, nombre_modulo='aprobar_divulgaciones')
     monkeypatch.setattr(roles, 'verificar_permiso_dinamico', lambda _name: None)
     monkeypatch.setattr(
@@ -249,3 +282,29 @@ def test_role_permission_exception_cannot_grant_privilege_operator_lacks(monkeyp
 
     assert response.status_code == 302
     assert response.location.endswith('/admin/usuarios/')
+
+
+def test_role_permission_exception_cannot_modify_unmanageable_user(monkeypatch):
+    app = create_app()
+    target_user = SimpleNamespace(
+        id_usuario=34,
+        rol='Tecnico',
+        role=None,
+        permission_names=['aprobar_divulgaciones'],
+    )
+    monkeypatch.setattr(roles, 'verificar_permiso_dinamico', lambda _name: None)
+    monkeypatch.setattr(
+        roles,
+        'Usuario',
+        SimpleNamespace(query=SimpleNamespace(get_or_404=lambda _id: target_user)),
+    )
+    monkeypatch.setattr(roles, 'usuario_gestionable', lambda _user: False)
+
+    with app.test_request_context(
+        '/admin/usuarios/34/permisos-excepciones',
+        method='POST',
+        data={'permiso_id': '12', 'efecto': 'revocar'},
+    ):
+        login_user(AuthenticatedUser())
+        with pytest.raises(Forbidden):
+            roles.usuario_permiso_excepcion(34)

@@ -2,6 +2,8 @@ import pytest
 from flask_login import login_user
 from werkzeug.exceptions import Forbidden
 
+pytestmark = [pytest.mark.unit, pytest.mark.security]
+
 from app import create_app
 from app.blueprints.core.controllers.roles import _normalizar_nombre_rol
 from app.blueprints.mapas.controllers import climaticos

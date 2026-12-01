@@ -3,6 +3,8 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import column
 
+pytestmark = [pytest.mark.unit, pytest.mark.security]
+
 from app import create_app
 from app.services import login_security
 

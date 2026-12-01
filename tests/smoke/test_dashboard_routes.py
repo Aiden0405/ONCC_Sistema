@@ -1,4 +1,8 @@
+import pytest
+
 from app import create_app
+
+pytestmark = pytest.mark.smoke
 
 
 def test_dashboard_urls_remain_registered_and_require_login():

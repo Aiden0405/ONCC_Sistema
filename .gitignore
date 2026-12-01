@@ -1,9 +1,11 @@
 # Entorno virtual
 venv/
+.venv/
 ENV/
 
 # Python cache
 __pycache__/
+.pytest_cache/
 *.py[cod]
 
 # Archivos subidos (¡No querrás los archivos de prueba de todos!)
@@ -21,3 +23,4 @@ instance/*.db
 .vscode/
 # Logs
 *.log
+reports/

@@ -1,4 +1,8 @@
+import pytest
+
 from app import create_app
+
+pytestmark = [pytest.mark.smoke, pytest.mark.security]
 
 
 def test_logout_is_post_only_and_requires_csrf_token():

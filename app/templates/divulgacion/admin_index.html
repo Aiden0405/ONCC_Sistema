@@ -20,13 +20,26 @@
         </div>
     </div>
 
-    <!-- SECCIÓN DE REPORTE PARAMETRIZADO AVANZADO -->
-    <div class="rounded-xl shadow-sm border p-4 bg-white border-gray-100 dark:bg-gray-800 dark:border-gray-700">
-        <div class="flex items-center justify-between mb-3">
-            <h3 class="text-sm font-bold uppercase tracking-wide text-gray-700 dark:text-gray-200">Reporte parametrizado</h3>
-            <i data-lucide="filter" class="w-4 h-4 text-gray-400"></i>
-        </div>
-        <form id="formReporteParametrizado" method="GET" action="{{ url_for('core.divulgacion_reporte') }}" target="_blank" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+    {% if is_superuser() or has_permission('reportes_divulgaciones') %}
+    <details class="group rounded-xl shadow-sm border bg-white border-gray-100 dark:bg-gray-800 dark:border-gray-700">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-4 p-4">
+            <span class="flex items-center gap-3">
+                <i data-lucide="file-chart-column-increasing" class="h-5 w-5 text-green-700 dark:text-green-400"></i>
+                <span>
+                    <span class="block text-sm font-bold text-gray-800 dark:text-white">Reportes</span>
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">PDF parametrizado y estadísticas de divulgación</span>
+                </span>
+            </span>
+            <i data-lucide="chevron-down" class="h-4 w-4 text-gray-500 transition-transform group-open:rotate-180 dark:text-gray-400"></i>
+        </summary>
+        <div class="border-t border-gray-100 p-4 dark:border-gray-700">
+            <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200">Reporte PDF parametrizado</h3>
+                <a href="{{ url_for('core.divulgacion_estadisticas') }}" class="inline-flex w-fit items-center rounded-md border border-green-700 px-3 py-2 text-sm font-medium text-green-700 transition-colors hover:bg-green-50 dark:border-green-500 dark:text-green-400 dark:hover:bg-green-900/20">
+                    <i data-lucide="chart-no-axes-combined" class="mr-2 h-4 w-4"></i> Ver estadísticas
+                </a>
+            </div>
+            <form id="formReporteParametrizado" method="GET" action="{{ url_for('core.divulgacion_reporte') }}" target="_blank" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
             <select name="tipo" id="filtro_tipo" class="border rounded-md p-2 text-sm bg-white dark:bg-gray-700 dark:text-white">
                 <option value="">Todos los tipos</option>
                 <option value="Boletin">Boletín</option>
@@ -64,13 +77,13 @@
                 <input type="date" name="hasta" id="filtro_hasta" class="w-full border rounded-md p-2 text-sm bg-white dark:bg-gray-700 dark:text-white" aria-label="Hasta">
             </div>
 
-            {% if is_superuser() or has_permission('reportes_divulgaciones') %}
             <button type="button" onclick="enviarReporteParametrizado()" class="lg:col-span-3 bg-amber-600 hover:bg-amber-700 text-white rounded-md px-4 py-2 text-sm font-medium inline-flex items-center justify-center transition-colors shadow-sm">
                 <i data-lucide="file-text" class="w-4 h-4 mr-2"></i> Generar reporte PDF parametrizado
             </button>
-            {% endif %}
-        </form>
-    </div>
+            </form>
+        </div>
+    </details>
+    {% endif %}
 
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}

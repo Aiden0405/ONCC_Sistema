@@ -1,1 +1,1 @@
-Single-database configuration for Flask.
+Flask-Migrate/Alembic environment for the versioned ONCC schema migrations.

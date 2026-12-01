@@ -2,13 +2,15 @@
 import os
 import io
 import uuid
+from collections import Counter
 from datetime import datetime
 from xml.sax.saxutils import escape
 
-from flask import current_app, flash, redirect, render_template, request, url_for, Response
+from flask import abort, current_app, flash, redirect, render_template, request, url_for, Response
 from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 from sqlalchemy import text
+from PIL import Image
 
 from reportlab.lib.pagesizes import letter, landscape
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
@@ -26,6 +28,12 @@ from app.models.esquema_activo import NivelActivo as Nivel
 from app.blueprints.core.forms import ActividadForm
 from app.services.notificacion import ServicioNotificacion
 from app.services.bitacora_service import BitacoraService
+from app.services.reportes import (
+    crear_distribucion,
+    filas_csv_estadisticas,
+    parse_periodo,
+    respuesta_csv,
+)
 from app.utils.authorization import verificar_permiso_dinamico
 from app.utils.validation import normalize_text, parse_positive_int
 
@@ -42,6 +50,20 @@ def _guardar_archivo(archivo, carpeta):
     if not nombre_archivo or '.' not in nombre_archivo or nombre_archivo.rsplit('.', 1)[1].lower() not in extensiones:
         raise ValueError('El archivo no tiene un formato permitido para este campo.')
     extension = nombre_archivo.rsplit('.', 1)[1].lower()
+    try:
+        if carpeta == 'minutas':
+            contenido_valido = archivo.stream.read(5) == b'%PDF-'
+        else:
+            with Image.open(archivo.stream) as imagen:
+                imagen.verify()
+            contenido_valido = True
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as error:
+        raise ValueError('El contenido del archivo no es válido para su formato.') from error
+    finally:
+        archivo.stream.seek(0)
+    if not contenido_valido:
+        raise ValueError('El contenido del archivo no es válido para su formato.')
+
     nombre_archivo = f'{uuid.uuid4().hex}.{extension}'
     destino = os.path.join(current_app.root_path, 'static', 'uploads', carpeta)
     os.makedirs(destino, exist_ok=True)
@@ -61,6 +83,24 @@ def _cargar_tecnicos(form):
         )
     else:
         form.tecnico_responsable.choices = [(0, 'No hay técnicos registrados')]
+
+
+def _obtener_estado_operativo(actividad_id):
+    ultima_bitacora = (
+        BitacoraTransaccion.query
+        .filter(
+            BitacoraTransaccion.modulo == 'actividades',
+            BitacoraTransaccion.registro_id == actividad_id,
+            BitacoraTransaccion.accion.in_(
+                ('creacion', 'edicion', 'CambiarEstado')
+            ),
+        )
+        .order_by(BitacoraTransaccion.id.desc())
+        .first()
+    )
+    if ultima_bitacora and ultima_bitacora.estado_nuevo in ESTADOS_ACTIVIDAD:
+        return ultima_bitacora.estado_nuevo
+    return 'Completado'
 
 
 def _obtener_datos_geograficos():
@@ -97,8 +137,7 @@ def actividades_index():
     actividades = pagination.items
     
     for act in actividades:
-        ultima_bitacora = BitacoraTransaccion.query.filter_by(modulo='actividades', registro_id=act.id_actividad).order_by(BitacoraTransaccion.id.desc()).first()
-        act.estado_operativo_real = ultima_bitacora.estado_nuevo if ultima_bitacora and ultima_bitacora.estado_nuevo else 'Completado'
+        act.estado_operativo_real = _obtener_estado_operativo(act.id_actividad)
 
         if act.comunidad and act.comunidad.parroquia:
             act.parroquia_nombre = act.comunidad.parroquia.nombre_parroquia
@@ -122,11 +161,194 @@ def actividades_index():
     return render_template(
         'actividades/index.html', 
         actividades=actividades, 
-        estados_actividad=ESTADOS_ACTIVIDAD,
         comunidades=comunidades,
         niveles=niveles,
         pagination=pagination,
         per_page_options=(2, 3, 8),
+    )
+
+
+@monitoreo_bp.route('/actividades/estadisticas')
+@login_required
+def actividades_estadisticas():
+    verificar_permiso_dinamico('reportes_actividades')
+    formato = request.args.get('formato')
+    tipo = request.args.get('tipo', '').strip()
+    comunidad_raw = request.args.get('comunidad', '').strip()
+
+    tipos = {
+        'MONITOREO': 'Monitoreo',
+        'FORMACION': 'Formación',
+        'SENSIBILIZACION': 'Sensibilización',
+    }
+
+    try:
+        desde, hasta = parse_periodo(
+            request.args.get('desde', '').strip(),
+            request.args.get('hasta', '').strip(),
+        )
+        if tipo and tipo not in tipos:
+            raise ValueError('El tipo de actividad seleccionado no es válido.')
+        try:
+            comunidad_id = int(comunidad_raw) if comunidad_raw else None
+        except ValueError as error:
+            raise ValueError('La comunidad seleccionada no es válida.') from error
+        if comunidad_id is not None and comunidad_id <= 0:
+            raise ValueError('La comunidad seleccionada no es válida.')
+    except ValueError as error:
+        if formato == 'csv':
+            abort(400, description=str(error))
+        flash(str(error), 'error')
+        desde, hasta, tipo, comunidad_id = None, None, '', None
+
+    condiciones = []
+    if desde:
+        condiciones.append(Actividad.fecha_actividad >= desde)
+    if hasta:
+        condiciones.append(Actividad.fecha_actividad <= hasta)
+    if tipo:
+        condiciones.append(Actividad.tipo_actividad == tipo)
+    if comunidad_id:
+        condiciones.append(Actividad.id_comunidad == comunidad_id)
+
+    consulta = Actividad.query
+    for condicion in condiciones:
+        consulta = consulta.filter(condicion)
+
+    cantidad_total = consulta.count()
+    participaciones = (
+        consulta.with_entities(db.func.coalesce(db.func.sum(Actividad.poblacion), 0))
+        .scalar()
+        or 0
+    )
+    por_tipo = (
+        consulta.with_entities(
+            Actividad.tipo_actividad,
+            db.func.count(Actividad.id_actividad),
+            db.func.coalesce(db.func.sum(Actividad.poblacion), 0),
+        )
+        .group_by(Actividad.tipo_actividad)
+        .order_by(db.func.count(Actividad.id_actividad).desc())
+        .all()
+    )
+
+    consulta_comunidades = db.session.query(
+        Comunidad.nombre_comunidad,
+        db.func.count(Actividad.id_actividad),
+        db.func.coalesce(db.func.sum(Actividad.poblacion), 0),
+    ).join(Actividad, Actividad.id_comunidad == Comunidad.id_comunidad)
+    if condiciones:
+        consulta_comunidades = consulta_comunidades.filter(*condiciones)
+    por_comunidad = (
+        consulta_comunidades
+        .group_by(Comunidad.id_comunidad, Comunidad.nombre_comunidad)
+        .order_by(db.func.count(Actividad.id_actividad).desc())
+        .limit(10)
+        .all()
+    )
+    comunidades_total = consulta.with_entities(Actividad.id_comunidad).distinct().count()
+
+    meses = Counter(
+        fecha.strftime('%Y-%m')
+        for (fecha,) in consulta.with_entities(Actividad.fecha_actividad).all()
+        if fecha
+    )
+    distribuciones = [
+        crear_distribucion(
+            'Actividades por tipo',
+            [
+                (
+                    tipos.get(nombre, nombre),
+                    cantidad,
+                    f'{poblacion} participaciones reportadas',
+                )
+                for nombre, cantidad, poblacion in por_tipo
+            ],
+        ),
+        crear_distribucion(
+            'Comunidades con más actividades',
+            [
+                (nombre, cantidad, f'{poblacion} participaciones reportadas')
+                for nombre, cantidad, poblacion in por_comunidad
+            ],
+        ),
+        crear_distribucion(
+            'Actividades por mes',
+            [(mes, cantidad, '') for mes, cantidad in sorted(meses.items())],
+        ),
+    ]
+    metricas = [
+        {
+            'etiqueta': 'Actividades registradas',
+            'cantidad': cantidad_total,
+            'detalle': 'Según el período y los filtros seleccionados.',
+        },
+        {
+            'etiqueta': 'Participaciones reportadas',
+            'cantidad': participaciones,
+            'detalle': 'Suma del campo población en las actividades.',
+        },
+        {
+            'etiqueta': 'Comunidades atendidas',
+            'cantidad': comunidades_total,
+            'detalle': 'Se muestran hasta diez comunidades en el desglose.',
+        },
+    ]
+
+    filtros = {
+        'desde': desde.isoformat() if desde else '',
+        'hasta': hasta.isoformat() if hasta else '',
+        'tipo': tipo,
+        'comunidad': str(comunidad_id or ''),
+    }
+    if formato == 'csv':
+        return respuesta_csv(
+            'estadisticas_actividades.csv',
+            ['Sección', 'Categoría', 'Cantidad', 'Detalle'],
+            filas_csv_estadisticas(metricas, distribuciones),
+        )
+
+    comunidades = Comunidad.query.order_by(Comunidad.nombre_comunidad.asc()).all()
+    query_csv = dict(filtros)
+    query_csv['formato'] = 'csv'
+    return render_template(
+        'reportes/estadisticas.html',
+        titulo='Estadísticas de Actividades',
+        descripcion='Resumen de actividades, participaciones reportadas y comunidades atendidas.',
+        endpoint=request.endpoint,
+        volver_endpoint='monitoreo.actividades_index',
+        csv_url=url_for('monitoreo.actividades_estadisticas', **query_csv),
+        filtros=filtros,
+        selectores=[
+            {
+                'nombre': 'tipo',
+                'etiqueta': 'Tipo de actividad',
+                'opciones': [
+                    {'valor': valor, 'etiqueta': etiqueta}
+                    for valor, etiqueta in tipos.items()
+                ],
+            },
+            {
+                'nombre': 'comunidad',
+                'etiqueta': 'Comunidad',
+                'opciones': [
+                    {
+                        'valor': str(comunidad.id_comunidad),
+                        'etiqueta': comunidad.nombre_comunidad,
+                    }
+                    for comunidad in comunidades
+                ],
+            },
+        ],
+        metricas=metricas,
+        distribuciones=distribuciones,
+        notas=[
+            'Las participaciones son la suma de registros de población; no representan personas únicas.',
+        ],
+        periodo_texto='Rango aplicado: {} a {}.'.format(
+            filtros['desde'] or 'inicio',
+            filtros['hasta'] or 'hoy',
+        ),
     )
 
 
@@ -198,8 +420,7 @@ def actividades_reporte():
         elif hasattr(act, 'descripcion') and act.descripcion:
             nombre_act = act.descripcion
 
-        ultima_bitacora = BitacoraTransaccion.query.filter_by(modulo='actividades', registro_id=act.id_actividad).order_by(BitacoraTransaccion.id.desc()).first()
-        estatus = ultima_bitacora.estado_nuevo if ultima_bitacora and ultima_bitacora.estado_nuevo else 'Completado'
+        estatus = _obtener_estado_operativo(act.id_actividad)
 
         tecnico_txt = "Sin asignar"
         if act.tecnicos_asociados:
@@ -268,6 +489,18 @@ def nueva():
         try:
             nombre_actividad = normalize_text(nombre_actividad, max_length=180, field='El nombre de la actividad')
             fecha_actividad = datetime.strptime(fecha, '%Y-%m-%d').date()
+            descripcion = normalize_text(
+                request.form.get('descripcion', ''),
+                min_length=0,
+                max_length=5000,
+                field='La descripción',
+            )
+            acuerdos = normalize_text(
+                request.form.get('acuerdos', ''),
+                min_length=0,
+                max_length=5000,
+                field='Los acuerdos',
+            )
             comunidad_id = parse_positive_int(request.form.get('id_comunidad'), field='La comunidad')
             nivel_id = parse_positive_int(request.form.get('id_nivel'), field='El nivel')
             poblacion = int(request.form.get('poblacion', 0) or 0)
@@ -295,9 +528,9 @@ def nueva():
                 id_comunidad=comunidad_id,
                 id_nivel=nivel_id,
                 id_usuario=user_id,
-                descripcion=request.form.get('descripcion', '').strip() or None,
+                descripcion=descripcion or None,
                 poblacion=poblacion,
-                acuerdos=request.form.get('acuerdos', '').strip() or None,
+                acuerdos=acuerdos or None,
             )
 
             minuta_pdf = _guardar_archivo(request.files.get('minuta_archivo'), 'minutas')
@@ -353,9 +586,13 @@ def nueva():
             flash('Actividad registrada exitosamente.', 'success')
             return redirect(url_for('monitoreo.actividades_index'))
 
-        except Exception as e:
+        except ValueError as error:
             db.session.rollback()
-            flash(f'Error al registrar la actividad: {str(e)}', 'error')
+            flash(str(error), 'error')
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('No se pudo registrar la actividad.')
+            flash('No se pudo registrar la actividad. Revise los datos e intente nuevamente.', 'error')
 
     return render_template('actividades/formulario.html', form=form, actividad_obj=None, estados=estados, municipios=municipios, parroquias=parroquias, comunidades=comunidades, niveles=niveles)
 
@@ -381,6 +618,25 @@ def editar(actividad_id):
                 if not fecha_str:
                     raise ValueError('La fecha de actividad es obligatoria.')
                 fecha_actividad = datetime.strptime(fecha_str, '%Y-%m-%d').date()
+                nombre_actividad = request.form.get('actividad', '').strip()
+                if nombre_actividad:
+                    nombre_actividad = normalize_text(
+                        nombre_actividad,
+                        max_length=180,
+                        field='El nombre de la actividad',
+                    )
+                descripcion = normalize_text(
+                    request.form.get('descripcion', ''),
+                    min_length=0,
+                    max_length=5000,
+                    field='La descripción',
+                )
+                acuerdos = normalize_text(
+                    request.form.get('acuerdos', ''),
+                    min_length=0,
+                    max_length=5000,
+                    field='Los acuerdos',
+                )
 
                 area_nueva = request.form.get('area', 'MONITOREO').strip()
                 if area_nueva not in {'MONITOREO', 'FORMACION', 'SENSIBILIZACION'}:
@@ -426,13 +682,12 @@ def editar(actividad_id):
                 actividad_obj.id_nivel = nivel_id
                 if registro_comunitario:
                     registro_comunitario.id_nivel = nivel_id
-                actividad_obj.descripcion = request.form.get('descripcion', '').strip() or None
+                actividad_obj.descripcion = descripcion or None
                 actividad_obj.poblacion = int(request.form.get('poblacion', 0) or 0)
                 if actividad_obj.poblacion < 0 or actividad_obj.poblacion > 100000000:
                     raise ValueError('La población debe ser un número entre 0 y 100000000.')
-                actividad_obj.acuerdos = request.form.get('acuerdos', '').strip() or None
+                actividad_obj.acuerdos = acuerdos or None
 
-                nombre_actividad = request.form.get('actividad', '').strip()
                 if nombre_actividad:
                     if actividad_obj.tipo_actividad == 'MONITOREO':
                         if actividad_obj.monitoreo:
@@ -513,9 +768,13 @@ def editar(actividad_id):
             flash('Actividad actualizada exitosamente.', 'success')
             return redirect(url_for('monitoreo.actividades_index'))
 
-        except Exception as e:
+        except ValueError as error:
             db.session.rollback()
-            flash(f'Error al modificar la actividad: {str(e)}', 'error')
+            flash(str(error), 'error')
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('No se pudo actualizar la actividad.')
+            flash('No se pudo actualizar la actividad. Revise los datos e intente nuevamente.', 'error')
 
     # PRECARGA EN GET
     if actividad_obj.monitoreo:
@@ -530,8 +789,7 @@ def editar(actividad_id):
     if actividad_obj.tecnicos_asociados:
         form.tecnico_responsable.data = actividad_obj.tecnicos_asociados[0].id_tecnico
 
-    ultima_bitacora = BitacoraTransaccion.query.filter_by(modulo='actividades', registro_id=actividad_obj.id_actividad).order_by(BitacoraTransaccion.id.desc()).first()
-    actividad_obj.estado = ultima_bitacora.estado_nuevo if ultima_bitacora and ultima_bitacora.estado_nuevo else 'Completado'
+    actividad_obj.estado = _obtener_estado_operativo(actividad_obj.id_actividad)
 
     if actividad_obj.imagenes_asociadas:
         actividad_obj.fotos_archivos = ", ".join([img_rel.imagen.url_imagen for img_rel in actividad_obj.imagenes_asociadas])
@@ -561,9 +819,10 @@ def eliminar(actividad_id):
         ServicioNotificacion.notificar_por_permiso('gestionar_actividades', mensaje, emisor_id=current_user.id_usuario)
         ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Actividades')
         flash('Actividad eliminada correctamente.', 'success')
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f'No se pudo eliminar la actividad: {str(e)}', 'error')
+        current_app.logger.exception('No se pudo eliminar la actividad.')
+        flash('No se pudo eliminar la actividad.', 'error')
 
     return redirect(url_for('monitoreo.actividades_index'))
 
@@ -589,7 +848,8 @@ def actividades_cambiar_estado(actividad_id):
         )
         db.session.commit()
         flash('Estado actualizado correctamente.', 'success')
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f'No se pudo actualizar el estado: {str(e)}', 'error')
+        current_app.logger.exception('No se pudo actualizar el estado de la actividad.')
+        flash('No se pudo actualizar el estado de la actividad.', 'error')
     return redirect(url_for('monitoreo.actividades_index'))
