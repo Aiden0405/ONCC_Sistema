@@ -64,6 +64,29 @@ def validate_password(value):
     return value
 
 
+def validate_new_password(value):
+    if value is None:
+        value = ''
+    elif not isinstance(value, str):
+        raise ValueError('La contraseña debe ser texto.')
+    if not 12 <= len(value) <= 128:
+        raise ValueError('La contraseña debe tener entre 12 y 128 caracteres.')
+    if any(character.isspace() for character in value):
+        raise ValueError('La contraseña no puede contener espacios.')
+    requirements = (
+        (re.search(r'[a-z]', value), 'una letra minúscula'),
+        (re.search(r'[A-Z]', value), 'una letra mayúscula'),
+        (re.search(r'\d', value), 'un número'),
+        (re.search(r'[^A-Za-z0-9]', value), 'un carácter especial'),
+    )
+    missing = [description for match, description in requirements if not match]
+    if missing:
+        raise ValueError(f'La contraseña debe incluir {", ".join(missing)}.')
+    if len(set(value)) < 6:
+        raise ValueError('La contraseña es demasiado fácil de adivinar.')
+    return value
+
+
 def password_policy(form, field):
     try:
         validate_password(field.data)
