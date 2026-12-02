@@ -2,6 +2,7 @@ from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
+from flask import get_flashed_messages
 from flask_login import login_user
 from werkzeug.exceptions import Forbidden
 from werkzeug.datastructures import FileStorage
@@ -9,6 +10,8 @@ from werkzeug.datastructures import FileStorage
 from app import create_app, db
 from app.blueprints.comunitario.controllers import formaciones
 from app.blueprints.monitoreo.controllers import actividades
+
+pytestmark = pytest.mark.unit
 
 
 class AuthenticatedUser:
@@ -267,19 +270,147 @@ def test_activity_status_change_persists_only_allowed_values(monkeypatch):
 def test_activity_uploads_use_unique_names_and_reject_unsupported_extensions(tmp_path):
     app = create_app()
     app.root_path = str(tmp_path)
-    first = FileStorage(stream=BytesIO(b'first'), filename='minutes.pdf')
-    second = FileStorage(stream=BytesIO(b'second'), filename='minutes.pdf')
+    first = FileStorage(stream=BytesIO(b'%PDF-first'), filename='minutes.pdf')
+    second = FileStorage(stream=BytesIO(b'%PDF-second'), filename='minutes.pdf')
     invalid = FileStorage(stream=BytesIO(b'not a pdf'), filename='minutes.exe')
+    spoofed = FileStorage(stream=BytesIO(b'not a pdf'), filename='spoofed.pdf')
 
     with app.app_context():
         first_path = actividades._guardar_archivo(first, 'minutas')
         second_path = actividades._guardar_archivo(second, 'minutas')
         with pytest.raises(ValueError, match='formato permitido'):
             actividades._guardar_archivo(invalid, 'minutas')
+        with pytest.raises(ValueError, match='contenido del archivo'):
+            actividades._guardar_archivo(spoofed, 'minutas')
 
     assert first_path != second_path
     assert tmp_path.joinpath('static', *first_path.split('/')).exists()
     assert tmp_path.joinpath('static', *second_path.split('/')).exists()
+
+
+def test_activity_history_status_ignores_non_status_audit_events(monkeypatch):
+    class Column:
+        def __init__(self, name):
+            self.name = name
+
+        def __eq__(self, value):
+            return self.name, 'eq', value
+
+        def in_(self, values):
+            return self.name, 'in', tuple(values)
+
+        def desc(self):
+            return self.name, 'desc'
+
+    class Query:
+        def __init__(self):
+            self.filters = []
+
+        def filter(self, *criteria):
+            self.filters.extend(criteria)
+            return self
+
+        def order_by(self, _ordering):
+            return self
+
+        def first(self):
+            return SimpleNamespace(estado_nuevo='Planificada')
+
+    query = Query()
+    monkeypatch.setattr(
+        actividades,
+        'BitacoraTransaccion',
+        SimpleNamespace(
+            query=query,
+            modulo=Column('modulo'),
+            registro_id=Column('registro_id'),
+            accion=Column('accion'),
+            id=Column('id'),
+        ),
+    )
+
+    assert actividades._obtener_estado_operativo(12) == 'Planificada'
+    assert ('accion', 'in', ('creacion', 'edicion', 'CambiarEstado')) in query.filters
+
+
+def test_activity_creation_rejects_overlong_description(monkeypatch):
+    app = create_app()
+    monkeypatch.setattr(actividades, 'verificar_permiso_dinamico', lambda _name: None)
+    monkeypatch.setattr(actividades, '_cargar_tecnicos', lambda _form: None)
+    monkeypatch.setattr(
+        actividades,
+        '_obtener_datos_geograficos',
+        lambda: ([], [], [], [], []),
+    )
+    monkeypatch.setattr(
+        actividades,
+        'render_template',
+        lambda *_args, **_kwargs: 'invalid form',
+    )
+
+    with app.test_request_context(
+        '/actividades/nueva',
+        method='POST',
+        data={
+            'fecha': '2026-06-08',
+            'actividad': 'Visita comunitaria',
+            'area': 'MONITOREO',
+            'estado_actividad': 'Planificada',
+            'id_comunidad': '1',
+            'id_nivel': '1',
+            'poblacion': '0',
+            'descripcion': 'x' * 5001,
+        },
+    ):
+        login_user(AuthenticatedUser())
+        response = actividades.nueva()
+        mensajes = get_flashed_messages(category_filter=['error'])
+
+    assert response == 'invalid form'
+    assert any('La descripción' in mensaje for mensaje in mensajes)
+
+
+def test_community_edit_rejects_technician_not_assigned_to_source_activity(monkeypatch):
+    app = create_app()
+    activity = SimpleNamespace(
+        id_comunidad=20,
+        tecnicos_asociados=[SimpleNamespace(id_tecnico=5)],
+    )
+    record = SimpleNamespace(
+        id_formacion=42,
+        tipo_actividad='FORMACION',
+        actividad=activity,
+        nombre_formacion='Tema anterior||Técnico anterior',
+    )
+    monkeypatch.setattr(
+        formaciones,
+        'Formacion',
+        SimpleNamespace(query=SimpleNamespace(get_or_404=lambda _id: record)),
+    )
+    monkeypatch.setattr(formaciones, 'verificar_permiso_dinamico', lambda _name: None)
+    monkeypatch.setattr(
+        formaciones,
+        'Tecnico',
+        SimpleNamespace(query=SimpleNamespace(
+            get=lambda _id: pytest.fail('unassigned technician must be rejected first')
+        )),
+    )
+
+    with app.test_request_context(
+        '/formaciones/editar/42',
+        method='POST',
+        data={
+            'edit_nombre_formacion': 'Tema nuevo',
+            'edit_tecnico': '8',
+            'edit_tipo_destino': 'COMUNIDAD',
+            'edit_id_institucion': '0',
+        },
+    ):
+        login_user(AuthenticatedUser())
+        response = formaciones.formacion_editar(42)
+
+    assert response.status_code == 302
+    assert record.nombre_formacion == 'Tema anterior||Técnico anterior'
 
 
 def test_community_history_pagination_supports_small_pages():

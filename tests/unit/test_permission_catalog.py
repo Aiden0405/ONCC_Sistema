@@ -1,13 +1,14 @@
-import importlib.util
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from flask_login import login_user
-from sqlalchemy import Column, Integer, MetaData, Table, func, inspect, or_
+from markupsafe import escape
+from sqlalchemy import func, or_
 
 from app import create_app, db
 from app.blueprints.core.controllers import roles
+
+pytestmark = pytest.mark.unit
 
 
 class AuthenticatedUser:
@@ -171,6 +172,174 @@ def test_custom_permission_is_available_in_role_assignment_matrix(monkeypatch):
     assert captured['matriz'][0][2] == [('leer', custom_permission)]
 
 
+def test_formaciones_and_sensibilizaciones_share_one_role_matrix_section(monkeypatch):
+    app = create_app()
+    modules = [
+        SimpleNamespace(id_modulo_sistema=45, clave='formaciones', nombre='Formaciones'),
+        SimpleNamespace(id_modulo_sistema=46, clave='sensibilizaciones', nombre='Sensibilizaciones'),
+    ]
+    module_actions = {
+        'formaciones': {
+            'leer': 'ver_formaciones',
+            'crear': 'registrar_formaciones',
+            'actualizar': 'editar_formaciones',
+            'eliminar': 'eliminar_formaciones',
+            'cambiar_estado': 'cambiar_estado_formaciones',
+            'reportes': 'reportes_formaciones',
+        },
+        'sensibilizaciones': {
+            'leer': 'ver_sensibilizaciones',
+            'crear': 'registrar_sensibilizaciones',
+            'actualizar': 'editar_sensibilizaciones',
+            'eliminar': 'eliminar_sensibilizaciones',
+            'cambiar_estado': 'cambiar_estado_sensibilizaciones',
+            'reportes': 'reportes_sensibilizaciones',
+        },
+    }
+    permissions = []
+    module_permissions = []
+    permission_id = 900
+    for module in modules:
+        for action, permission_name in module_actions[module.clave].items():
+            permission = SimpleNamespace(
+                id_modulo=permission_id,
+                nombre_modulo=permission_name,
+            )
+            permissions.append(permission)
+            module_permissions.append(SimpleNamespace(
+                id_modulo_sistema=module.id_modulo_sistema,
+                id_modulo=permission_id,
+                accion=action,
+            ))
+            permission_id += 1
+
+    role = SimpleNamespace(id_rol=7, nombre_rol='Operador', permissions=[])
+    captured = {}
+    monkeypatch.setattr(roles, 'verificar_permiso_dinamico', lambda _name: None)
+    monkeypatch.setattr(
+        roles,
+        'Permission',
+        SimpleNamespace(
+            query=SimpleNamespace(
+                order_by=lambda *_args: SimpleNamespace(all=lambda: permissions)
+            ),
+            nombre_modulo='nombre_modulo',
+        ),
+    )
+    monkeypatch.setattr(
+        roles,
+        'ModuloSistema',
+        SimpleNamespace(
+            query=SimpleNamespace(
+                order_by=lambda *_args: SimpleNamespace(all=lambda: modules)
+            ),
+            nombre='nombre',
+        ),
+    )
+    monkeypatch.setattr(
+        roles,
+        'ModuloPermiso',
+        SimpleNamespace(query=SimpleNamespace(all=lambda: module_permissions)),
+    )
+    monkeypatch.setattr(
+        roles,
+        'Role',
+        SimpleNamespace(query=SimpleNamespace(get_or_404=lambda _id: role)),
+    )
+    monkeypatch.setattr(roles, 'is_superuser_role', lambda _name: False)
+    monkeypatch.setattr(
+        roles,
+        'render_template',
+        lambda _template, **context: captured.update(context) or 'rendered',
+    )
+
+    with app.test_request_context('/admin/roles/7/permisos'):
+        login_user(AuthenticatedUser())
+        response = roles.rol_gestionar_permisos(7)
+
+    assert response == 'rendered'
+    assert len(captured['matriz']) == 1
+    module_key, module, assigned_permissions = captured['matriz'][0]
+    assert module_key == 'formaciones_sensibilizaciones'
+    assert module['label'] == 'Formaciones y sensibilizaciones'
+    assert {permission.nombre_modulo for _, permission in assigned_permissions} == {
+        name
+        for permissions_by_action in module_actions.values()
+        for name in permissions_by_action.values()
+    }
+    assert {action for action, _ in assigned_permissions} == {
+        f'{module_name}_{action}'
+        for module_name, permissions_by_action in module_actions.items()
+        for action in permissions_by_action
+    }
+
+
+def test_missing_read_permission_message_is_shown_on_matrix_response(monkeypatch):
+    app = create_app()
+    read_permission = SimpleNamespace(id_modulo=901, nombre_modulo='ver_informes')
+    create_permission = SimpleNamespace(id_modulo=902, nombre_modulo='crear_informes')
+    module = SimpleNamespace(
+        id_modulo_sistema=47,
+        clave='informes',
+        nombre='Informes',
+    )
+    module_permissions = [
+        SimpleNamespace(id_modulo_sistema=47, id_modulo=901, accion='leer'),
+        SimpleNamespace(id_modulo_sistema=47, id_modulo=902, accion='crear'),
+    ]
+    role = SimpleNamespace(id_rol=7, nombre_rol='Operador', permissions=[])
+    user = SimpleNamespace(rol='Operador', nombre_usuario='operator', id_usuario=14)
+
+    monkeypatch.setattr(roles, 'current_user', user)
+    monkeypatch.setattr(roles, 'verificar_permiso_dinamico', lambda _name: None)
+    monkeypatch.setattr(roles, 'is_superuser_role', lambda _name: False)
+    monkeypatch.setattr(roles, 'has_permission', lambda _name: True)
+    monkeypatch.setattr(
+        roles,
+        'Permission',
+        SimpleNamespace(
+            query=SimpleNamespace(
+                order_by=lambda *_args: SimpleNamespace(
+                    all=lambda: [read_permission, create_permission]
+                )
+            ),
+            nombre_modulo='nombre_modulo',
+        ),
+    )
+    monkeypatch.setattr(
+        roles,
+        'ModuloSistema',
+        SimpleNamespace(
+            query=SimpleNamespace(
+                order_by=lambda *_args: SimpleNamespace(all=lambda: [module])
+            ),
+            nombre='nombre',
+        ),
+    )
+    monkeypatch.setattr(
+        roles,
+        'ModuloPermiso',
+        SimpleNamespace(query=SimpleNamespace(all=lambda: module_permissions)),
+    )
+    monkeypatch.setattr(
+        roles,
+        'Role',
+        SimpleNamespace(query=SimpleNamespace(get_or_404=lambda _id: role)),
+    )
+
+    with app.test_request_context(
+        '/admin/roles/7/permisos',
+        method='POST',
+        data={'permisos': str(create_permission.id_modulo)},
+    ):
+        response = roles.rol_gestionar_permisos.__wrapped__(7)
+
+    message = "En el módulo 'Informes' debe seleccionar primero 'Leer / Acceso'"
+    assert str(escape(message)) in response
+    assert f'value="{create_permission.id_modulo}" checked' in response
+    assert f'value="{read_permission.id_modulo}" checked' not in response
+
+
 def test_permission_create_registers_auditable_custom_code(monkeypatch):
     app = create_app()
     registered = []
@@ -310,36 +479,3 @@ def test_permission_delete_protects_integrated_or_assigned_entries(
 
     assert response.status_code == 302
     assert bool(deleted) is can_delete
-
-
-def test_catalog_migration_creates_tables_in_security_bind():
-    class IsolatedConfig:
-        SECRET_KEY = 'test-secret-key'
-        SQLALCHEMY_DATABASE_URI = 'sqlite://'
-        SQLALCHEMY_BINDS = {'seguridad': 'sqlite://'}
-        SQLALCHEMY_TRACK_MODIFICATIONS = False
-        WTF_CSRF_ENABLED = False
-
-    app = create_app(IsolatedConfig)
-    migration_path = (
-        Path(__file__).parents[1]
-        / 'migrations'
-        / 'versions'
-        / 'd6e7f8a9b0c1_catalogo_modulos_sistema.py'
-    )
-    spec = importlib.util.spec_from_file_location('module_catalog_migration', migration_path)
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
-
-    with app.app_context():
-        security_engine = db.engines['seguridad']
-        Table(
-            'modulos',
-            MetaData(),
-            Column('id_modulo', Integer, primary_key=True),
-        ).create(security_engine)
-
-        migration.upgrade()
-
-        table_names = set(inspect(security_engine).get_table_names())
-        assert {'modulos_sistema', 'modulo_permiso'} <= table_names

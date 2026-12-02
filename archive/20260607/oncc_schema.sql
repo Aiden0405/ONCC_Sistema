@@ -1,6 +1,6 @@
 -- LEGACY MIRROR.
 -- Este archivo se conserva solo como referencia histórica.
--- La fuente activa del esquema es database/sql.sql.
+-- Los cambios activos del esquema se gestionan mediante migrations/versions/.
 BEGIN;
 
 

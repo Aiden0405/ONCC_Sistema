@@ -1,5 +1,7 @@
 import pytest
 
+pytestmark = pytest.mark.unit
+
 from config import (
     _resolve_recaptcha_key,
     _resolve_secret_key,

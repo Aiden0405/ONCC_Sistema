@@ -32,7 +32,7 @@ Antes de ejecutar la prueba de integración:
 
 La prueba de validación de entradas no necesita conectarse a la base y es segura para practicar por separado.
 
-## 3. Comandos para practicar en el proyecto ONCC
+## 3. Orden profesional de ejecución en ONCC
 
 Abre PowerShell en la raíz del proyecto:
 
@@ -47,31 +47,80 @@ Confirma Python y pytest:
 .\venv\Scripts\python.exe -m pytest --version
 ```
 
-Lista los tests que pytest detecta, sin ejecutarlos:
+### Paso 1: comprobar sintaxis y descubrir los casos
 
 ```powershell
+.\venv\Scripts\python.exe -m compileall -q app migrations tests
 .\venv\Scripts\python.exe -m pytest --collect-only -q
 ```
 
-Ejecuta solo las pruebas unitarias de validación:
+La primera orden detecta errores de sintaxis; la segunda lista los tests sin ejecutarlos.
+
+### Paso 2: pruebas unitarias y de componentes
+
+Comprueban reglas y componentes aislados; muchos controladores se prueban con dependencias simuladas.
 
 ```powershell
-.\venv\Scripts\python.exe -m pytest .\tests\test_input_validation.py -v
+.\venv\Scripts\python.exe -m pytest tests -m "unit and not integration" -v
 ```
 
-Ejecuta un caso por nombre:
+Para concentrarse en validaciones de entrada:
 
 ```powershell
-.\venv\Scripts\python.exe -m pytest .\tests\test_input_validation.py -k password -v
+.\venv\Scripts\python.exe -m pytest .\tests\unit\test_input_validation.py -k password -v
 ```
 
-Cuando hayas confirmado que la base es exclusiva para pruebas, ejecuta la suite completa:
+### Paso 3: pruebas de integración seguras
+
+La prueba de migración usa SQLite temporal y no necesita conectarse a una base institucional:
 
 ```powershell
-.\venv\Scripts\python.exe -m pytest .\tests\ -v
+.\venv\Scripts\python.exe -m pytest tests -m "integration and not database" -v
 ```
 
-Un resultado verde solo indica que esos tests pasaron en ese entorno; no demuestra que todos los requisitos del sistema estén cubiertos.
+La prueba de login integrada se marca `database` porque escribe datos. **No la ejecutes** hasta confirmar una base exclusiva, desechable y preparada; pasos en `05_Base_Datos/Registro_Base_Pruebas.md`.
+
+```powershell
+.\venv\Scripts\python.exe -m pytest .\tests\integration\test_auth_integration.py -m database -v
+```
+
+### Paso 4: prueba de humo
+
+Verifica rápidamente que rutas clave estén registradas y controles básicos respondan:
+
+```powershell
+.\venv\Scripts\python.exe -m pytest tests -m smoke -v
+```
+
+Una prueba de humo no reemplaza recorrer todos los flujos funcionales.
+
+### Paso 5: pruebas funcionales y de API
+
+Ejecuta los casos asociados a requisitos, con datos de prueba conocidos. La sección 5 muestra cómo probar un endpoint con `requests`. Registra método, ruta, datos, respuesta esperada/obtenida y evidencia.
+
+### Paso 6: pruebas de interfaz (UI), si están configuradas
+
+El repositorio no incluye una suite `tests/ui` configurada ni Playwright/Selenium. No ejecutes el comando sugerido más abajo hasta crear casos y preparar el navegador; si no está en el alcance, marca UI como No ejecutado.
+
+### Paso 7: pruebas de rendimiento, si están autorizadas
+
+Ejecuta Locust solo contra desarrollo/pruebas propios, con carga y duración acordadas (ver sección 7). El `tests/performance/locustfile.py` actual solo consulta `/`; no valida umbrales de rendimiento ni representa una carga realista.
+
+### Paso 8: aceptación
+
+Compara los resultados con criterios acordados y completa la matriz en `01_Plan_Aceptacion/Plan_Aceptacion.md`. Las pruebas de aceptación requieren resultados y evidencia reales; tener la plantilla no significa que estén aprobadas.
+
+### Paso 9: regresión automatizada
+
+Comando rutinario recomendado cuando no existe base de datos desechable configurada:
+
+```powershell
+.\venv\Scripts\python.exe -m pytest tests -m "not database" -q
+```
+
+Para correr la suite completa (incluida la integración que escribe en la base configurada), confirma y registra primero el aislamiento de ambas bases de datos.
+
+Un resultado verde solo indica que esos tests pasaron en ese entorno; no demuestra por sí mismo el cumplimiento de todos los requisitos.
 
 ## 4. Cómo crear un caso de prueba
 
@@ -129,7 +178,7 @@ Ejecuta ese archivo desde el entorno virtual del sistema asignado:
 
 Para una API, registra como mínimo método, ruta, datos enviados, código HTTP esperado y campos relevantes de la respuesta. Usa usuarios y registros de prueba; evita enviar operaciones que borren o alteren datos reales.
 
-## 6. Probar interfaz o aceptación
+## 6. Probar interfaz (UI)
 
 Para empezar, no necesitas automatizar el navegador:
 
@@ -147,19 +196,20 @@ Instala Playwright solo si te solicitan pruebas automatizadas de navegador:
 
 La descarga del navegador ocupa espacio. No la hagas hasta saber que la evaluación requiere interfaz automatizada. Selenium también requiere preparar un navegador y su controlador; no hace falta instalar ambos frameworks.
 
-Las pruebas de aceptación no son una biblioteca específica: son la comprobación de criterios acordados con quien evalúa. Se pueden ejecutar manualmente o automatizar, según el alcance.
+La aceptación se gestiona por separado en `01_Plan_Aceptacion/Plan_Aceptacion.md`: confirma requisitos y criterios acordados, no solo que las pantallas se vean bien.
 
 ## 7. Herramientas ya disponibles: carga y seguridad
 
 ### Locust
 
-El proyecto tiene un ejemplo básico en `locustfile.py`. Solo ejecútalo contra un entorno propio o autorizado y con una carga pequeña:
+El proyecto tiene un ejemplo básico en `tests/performance/locustfile.py`. Solo ejecútalo contra un entorno propio o autorizado y con una carga pequeña:
 
 ```powershell
-.\venv\Scripts\python.exe -m locust -f .\locustfile.py --host http://127.0.0.1:5000
+New-Item -ItemType Directory -Force .\reports | Out-Null
+.\venv\Scripts\python.exe -m locust -f .\tests\performance\locustfile.py --host http://127.0.0.1:5000 --headless -u 5 -r 1 -t 1m --csv .\reports\locust
 ```
 
-La prueba actual solicita la página `/`. Para evaluar otro sistema, primero confirma autorización, host, rutas y límites con el responsable. No ejecutes pruebas de carga sobre una web ajena sin permiso explícito.
+La muestra solicita la página `/` con una carga pequeña durante un minuto; no tiene umbral de aprobación ni mide los flujos autenticados. Revisa los archivos CSV generados. Para evaluar otro sistema, confirma autorización, host, rutas y límites con el responsable. No ejecutes pruebas de carga sobre una web ajena sin permiso explícito.
 
 ### Bandit
 
@@ -220,6 +270,11 @@ No afirmes que se probó una función si no la ejecutaste. Separa fallos del sis
 
 ## 11. Referencia del proyecto actual
 
-- Pruebas existentes: `tests/test_auth_integration.py` y `tests/test_input_validation.py`.
+- Marcas y significados: `pytest.ini`.
+- Inventario de tests: `tests/`; conteo actualizable con `pytest --collect-only`.
+- La suite incluye tests de componentes/controladores, una integración de esquema con SQLite temporal, una integración de login que escribe en la BD configurada y pruebas de humo limitadas.
+- Rendimiento: `tests/performance/locustfile.py` es una comprobación básica de la página pública; no hay umbrales definidos.
+- UI: no hay suite automatizada de Selenium/Playwright configurada.
+- Aceptación: plantilla en `01_Plan_Aceptacion/Plan_Aceptacion.md`; debe completarse con ejecución real.
 - Guía de arranque: `docs/GUIA_LEVANTAR_PROYECTO.md`.
-- Resultado previo de la suite completa: 5 pruebas aprobadas; la prueba de autenticación pudo crear un usuario en la base configurada, por lo que hay que revisar el ambiente antes de repetirla.
+- **Seguridad:** evita ejecutar pruebas marcadas `database` contra bases reales o compartidas.

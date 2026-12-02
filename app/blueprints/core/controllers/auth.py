@@ -4,7 +4,7 @@ from flask_login import current_user, login_required, login_user, logout_user
 from urllib.parse import urljoin, urlparse
 
 from flask_mail import Message
-from app import mail
+from app import db, mail
 
 from app.blueprints.core import core_bp
 from app.blueprints.core.forms import LoginForm, ResetRequestForm, ResetPasswordForm
@@ -20,6 +20,38 @@ def is_safe_url(target):
     ref_url = urlparse(request.host_url)
     test_url = urlparse(urljoin(request.host_url, target))
     return test_url.scheme in ('http', 'https') and ref_url.netloc == test_url.netloc
+
+
+def _url_base_publica():
+    base_url = current_app.config.get('PUBLIC_BASE_URL')
+    if not base_url and (
+        current_app.testing
+        or current_app.config.get('APP_ENV') in {'development', 'dev', 'testing', 'test'}
+    ):
+        base_url = request.host_url
+    if not isinstance(base_url, str) or not base_url.strip():
+        return None
+
+    parsed = urlparse(base_url.strip())
+    entorno_local = current_app.testing or current_app.config.get(
+        'APP_ENV'
+    ) in {'development', 'dev', 'testing', 'test'}
+    if (
+        not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or parsed.scheme not in ({'https', 'http'} if entorno_local else {'https'})
+    ):
+        return None
+    return base_url.strip().rstrip('/') + '/'
+
+
+def _usuario_por_correo(correo):
+    return Usuario.query.filter(
+        db.func.lower(Usuario.correo) == correo
+    ).first()
 
 
 def _recaptcha_valido():
@@ -39,7 +71,10 @@ def _recaptcha_valido():
             },
             timeout=5,
         )
-        return response.ok and response.json().get('success') is True
+        if not response.ok:
+            return False
+        payload = response.json()
+        return isinstance(payload, dict) and payload.get('success') is True
     except (requests.RequestException, ValueError):
         return False
 
@@ -74,7 +109,7 @@ def login():
         if not correo or not password:
             return _respuesta_login_invalido(form, ip, correo)
 
-        usuario = Usuario.query.filter_by(correo=correo).first()
+        usuario = _usuario_por_correo(correo)
 
         if not usuario:
             return _respuesta_login_invalido(form, ip, correo)
@@ -114,12 +149,29 @@ def recuperar_contrasena():
             flash('Complete correctamente la verificación de seguridad.', 'error')
             return render_template('auth/recuperar.html', form=form)
 
-        usuario = Usuario.query.filter_by(correo=correo).first()
+        usuario = _usuario_por_correo(correo)
         
         if usuario:
+            base_url = _url_base_publica()
+            if not base_url:
+                current_app.logger.error(
+                    'No se envió recuperación: falta una PUBLIC_BASE_URL HTTPS válida.'
+                )
+                flash(
+                    'Si el correo institucional se encuentra registrado, recibirá un enlace de recuperación en breve.',
+                    'info',
+                )
+                return redirect(url_for('core.login'))
+
             token = gestor.solicitar_recuperacion(correo)
             if token:
-                enlace_recuperacion = url_for('core.restablecer_contrasena', token=token, _external=True)
+                ruta_recuperacion = url_for(
+                    'core.restablecer_contrasena', token=token
+                )
+                enlace_recuperacion = urljoin(
+                    base_url,
+                    ruta_recuperacion.lstrip('/'),
+                )
                 
                 try:
                     msg = Message(
@@ -129,10 +181,10 @@ def recuperar_contrasena():
                     msg.body = f"Hola, {usuario.nombre_usuario}.\n\nPara restablecer tu contraseña del sistema ONCC, haz clic en el siguiente enlace:\n{enlace_recuperacion}\n\nEste enlace expirará en 10 minutos."
                     msg.html = render_template('auth/correo_recuperacion.html', usuario=usuario, enlace=enlace_recuperacion)
                     mail.send(msg)
-                except Exception as e:
-                    print(f"❌ Error al enviar el correo SMTP: {str(e)}")
-                    flash('Ocurrió un inconveniente al procesar el envío del correo de recuperación.', 'error')
-                    return render_template('auth/recuperar.html', form=form)
+                except Exception:
+                    current_app.logger.exception(
+                        'No se pudo enviar el correo de recuperación.'
+                    )
 
         flash('Si el correo institucional se encuentra registrado, recibirá un enlace de recuperación en breve.', 'info')
         return redirect(url_for('core.login'))

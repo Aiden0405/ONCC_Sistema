@@ -2,8 +2,12 @@ from types import SimpleNamespace
 
 from flask_login import login_user
 
+import pytest
+
 from app import create_app, db
 from app.blueprints.comunitario.controllers import formaciones
+
+pytestmark = pytest.mark.unit
 
 
 class AuthenticatedUser:

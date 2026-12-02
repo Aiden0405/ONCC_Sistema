@@ -4,8 +4,10 @@
 - **Requisito asociado:**
 - **Nombre:**
 - **Módulo:**
-- **Tipo:** Funcional / No funcional
+- **Tipo:** Unitaria / Integración / Humo / API / Interfaz (UI) / Rendimiento / Aceptación
+- **Modalidad:** Automatizada / Manual
 - **Prioridad:** Crítica / Alta / Media / Baja
+- **Comando o herramienta:**
 - **Precondiciones:**
 - **Datos:**
 
@@ -25,3 +27,4 @@
 - Defecto asociado:
 - Evaluador:
 - Fecha y hora:
+- Ambiente y versión/commit:

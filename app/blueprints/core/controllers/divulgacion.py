@@ -1,8 +1,8 @@
 import io
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
-from flask import render_template, session, request, redirect, url_for, flash, abort, Response
+from flask import current_app, render_template, session, request, redirect, url_for, flash, abort, Response
 from flask_login import login_required, current_user
 
 from app import db
@@ -21,6 +21,12 @@ from app.models.actividad import Actividad
 from app.models.divulgacion import Divulgacion, Publicacion
 from app.models.geomatica import MapaRiesgo
 from app.models.visita_portal import VisitaPortal
+from app.services.reportes import (
+    crear_distribucion,
+    filas_csv_estadisticas,
+    parse_periodo,
+    respuesta_csv,
+)
 from app.utils.authorization import (
     current_permission_names,
     has_permission,
@@ -82,7 +88,7 @@ def _puede_publicar(permisos):
 
 
 def _registrar_visita_mensual():
-    mes_actual = datetime.utcnow().strftime('%Y-%m')
+    mes_actual = datetime.now(timezone.utc).strftime('%Y-%m')
     if session.get('public_visit_month') != mes_actual:
         session['public_visit_month'] = mes_actual
         db.session.add(VisitaPortal(mes=mes_actual))
@@ -195,6 +201,190 @@ def divulgacion_admin_index():
         cant_borradores=cant_borradores,  
         cant_publicados=cant_publicados,
         permisos_activos=permisos_del_rol  
+    )
+
+
+@core_bp.route('/admin/divulgacion/estadisticas')
+@login_required
+def divulgacion_estadisticas():
+    verificar_permiso_dinamico('reportes_divulgaciones')
+    formato = request.args.get('formato')
+    tipo = request.args.get('tipo', '').strip()
+    estado = request.args.get('estado', '').strip()
+
+    tipos_disponibles = [
+        valor
+        for (valor,) in (
+            Publicacion.query.with_entities(Publicacion.tipo)
+            .filter(Publicacion.tipo.isnot(None))
+            .distinct()
+            .order_by(Publicacion.tipo.asc())
+            .all()
+        )
+    ]
+    estados_disponibles = [
+        valor
+        for (valor,) in (
+            Publicacion.query.with_entities(Publicacion.estado_publicacion)
+            .filter(Publicacion.estado_publicacion.isnot(None))
+            .distinct()
+            .order_by(Publicacion.estado_publicacion.asc())
+            .all()
+        )
+    ]
+
+    try:
+        desde, hasta = parse_periodo(
+            request.args.get('desde', '').strip(),
+            request.args.get('hasta', '').strip(),
+        )
+        if tipo and tipo not in tipos_disponibles:
+            raise ValueError('El tipo de publicación seleccionado no es válido.')
+        if estado and estado not in estados_disponibles:
+            raise ValueError('El estado seleccionado no es válido.')
+    except ValueError as error:
+        if formato == 'csv':
+            abort(400, description=str(error))
+        flash(str(error), 'error')
+        desde, hasta, tipo, estado = None, None, '', ''
+
+    consulta = Publicacion.query
+    if desde:
+        consulta = consulta.filter(
+            Publicacion.creado_en >= datetime.combine(desde, datetime.min.time())
+        )
+    if hasta:
+        consulta = consulta.filter(
+            Publicacion.creado_en
+            < datetime.combine(hasta + timedelta(days=1), datetime.min.time())
+        )
+    if tipo:
+        consulta = consulta.filter(Publicacion.tipo == tipo)
+    if estado:
+        consulta = consulta.filter(Publicacion.estado_publicacion == estado)
+
+    cantidad_total = consulta.count()
+    por_estado = (
+        consulta.with_entities(
+            Publicacion.estado_publicacion,
+            db.func.count(Publicacion.id_publicacion),
+        )
+        .group_by(Publicacion.estado_publicacion)
+        .order_by(db.func.count(Publicacion.id_publicacion).desc())
+        .all()
+    )
+    por_tipo = (
+        consulta.with_entities(
+            Publicacion.tipo,
+            db.func.count(Publicacion.id_publicacion),
+        )
+        .group_by(Publicacion.tipo)
+        .order_by(db.func.count(Publicacion.id_publicacion).desc())
+        .all()
+    )
+    fechas_creacion = consulta.with_entities(Publicacion.creado_en).all()
+    por_mes = Counter(
+        fecha.strftime('%Y-%m')
+        for (fecha,) in fechas_creacion
+        if fecha
+    )
+    estados = dict(por_estado)
+    mes_actual = datetime.now(timezone.utc).strftime('%Y-%m')
+    visitas_mes = VisitaPortal.query.filter_by(mes=mes_actual).count()
+
+    distribuciones = [
+        crear_distribucion(
+            'Publicaciones por estado actual',
+            [
+                (str(nombre).replace('_', ' ').title(), cantidad, '')
+                for nombre, cantidad in por_estado
+            ],
+        ),
+        crear_distribucion(
+            'Publicaciones por tipo',
+            [(str(nombre), cantidad, '') for nombre, cantidad in por_tipo],
+        ),
+        crear_distribucion(
+            'Publicaciones creadas por mes',
+            [(mes, cantidad, '') for mes, cantidad in sorted(por_mes.items())],
+        ),
+    ]
+    metricas = [
+        {
+            'etiqueta': 'Publicaciones creadas',
+            'cantidad': cantidad_total,
+            'detalle': 'En el período y con los filtros seleccionados.',
+        },
+        {
+            'etiqueta': 'Actualmente publicadas',
+            'cantidad': estados.get('publicado', 0),
+            'detalle': 'Estado actual de las publicaciones filtradas.',
+        },
+        {
+            'etiqueta': 'Borradores actuales',
+            'cantidad': estados.get('borrador', 0),
+            'detalle': 'Estado actual de las publicaciones filtradas.',
+        },
+        {
+            'etiqueta': 'Sesiones registradas este mes',
+            'cantidad': visitas_mes,
+            'detalle': 'Contador mensual existente del portal público.',
+        },
+    ]
+    filtros = {
+        'desde': desde.isoformat() if desde else '',
+        'hasta': hasta.isoformat() if hasta else '',
+        'tipo': tipo,
+        'estado': estado,
+    }
+    if formato == 'csv':
+        return respuesta_csv(
+            'estadisticas_divulgacion.csv',
+            ['Sección', 'Categoría', 'Cantidad', 'Detalle'],
+            filas_csv_estadisticas(metricas, distribuciones),
+        )
+
+    query_csv = dict(filtros)
+    query_csv['formato'] = 'csv'
+    return render_template(
+        'reportes/estadisticas.html',
+        titulo='Estadísticas de Divulgación',
+        descripcion='Seguimiento de publicaciones por estado, tipo y período de creación.',
+        endpoint=request.endpoint,
+        volver_endpoint='core.divulgacion_admin_index',
+        csv_url=url_for('core.divulgacion_estadisticas', **query_csv),
+        filtros=filtros,
+        selectores=[
+            {
+                'nombre': 'tipo',
+                'etiqueta': 'Tipo de publicación',
+                'opciones': [
+                    {'valor': str(valor), 'etiqueta': str(valor)}
+                    for valor in tipos_disponibles
+                ],
+            },
+            {
+                'nombre': 'estado',
+                'etiqueta': 'Estado',
+                'opciones': [
+                    {
+                        'valor': str(valor),
+                        'etiqueta': str(valor).replace('_', ' ').title(),
+                    }
+                    for valor in estados_disponibles
+                ],
+            },
+        ],
+        metricas=metricas,
+        distribuciones=distribuciones,
+        notas=[
+            'Las visitas se cuentan por sesión mensual registrada; no representan personas únicas ni vistas por publicación.',
+            'El sistema no registra qué publicación específica fue vista. El filtro de fechas se aplica a la fecha de creación; los estados reflejan la situación actual.',
+        ],
+        periodo_texto='Rango de creación aplicado: {} a {}.'.format(
+            filtros['desde'] or 'inicio',
+            filtros['hasta'] or 'hoy',
+        ),
     )
 
 
@@ -338,9 +528,10 @@ def divulgacion_admin_nuevo():
 
             flash('Publicación guardada de forma exitosa.', 'success')
             return redirect(url_for('core.divulgacion_admin_index'))
-        except Exception as e:
+        except Exception:
             db.session.rollback()
-            flash(f'Error al registrar la divulgación: {str(e)}', 'error')
+            current_app.logger.exception('No se pudo registrar la divulgación.')
+            flash('No se pudo registrar la divulgación. Revise los datos e intente nuevamente.', 'error')
         
     return render_template('divulgacion/admin_form.html', form=form, es_edicion=False)
 
@@ -415,9 +606,10 @@ def divulgacion_admin_editar(pub_id):
 
             flash('Publicación actualizada correctamente.', 'success')
             return redirect(url_for('core.divulgacion_admin_index'))
-        except Exception as e:
+        except Exception:
             db.session.rollback()
-            flash(f'Error al actualizar la publicación: {str(e)}', 'error')
+            current_app.logger.exception('No se pudo actualizar la divulgación.')
+            flash('No se pudo actualizar la divulgación. Revise los datos e intente nuevamente.', 'error')
         
     return render_template('divulgacion/admin_form.html', form=form, es_edicion=True)
 

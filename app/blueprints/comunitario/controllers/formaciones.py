@@ -1,10 +1,11 @@
 # app/blueprints/comunitario/controllers/formaciones.py
 import io
 import math
+from collections import Counter
 from datetime import datetime
 from types import SimpleNamespace
 from xml.sax.saxutils import escape
-from flask import flash, redirect, render_template, request, url_for, Response
+from flask import abort, current_app, flash, redirect, render_template, request, url_for, Response
 from flask_login import login_required, current_user
 
 from reportlab.lib.pagesizes import letter, landscape
@@ -27,7 +28,13 @@ from app.models.tecnico import Tecnico
 from app.constants import ESTADOS_TRANSACCION
 from app.services.notificacion import ServicioNotificacion
 from app.services.bitacora_service import BitacoraService
-from app.utils.authorization import has_permission, verificar_permiso_dinamico
+from app.services.reportes import (
+    crear_distribucion,
+    filas_csv_estadisticas,
+    parse_periodo,
+    respuesta_csv,
+)
+from app.utils.authorization import has_permission, is_superuser, verificar_permiso_dinamico
 from app.utils.validation import normalize_text, parse_positive_int
 
 
@@ -170,15 +177,14 @@ def formaciones_index():
     form = RegistroComunitarioForm()
     tipos_creables = _tipos_permitidos('registrar')
     tipos_reportables = _tipos_permitidos('reportes')
+    if is_superuser():
+        tipos_reportables = {'FORMACION', 'SENSIBILIZACION'}
     act_disponibles = _cargar_registro_choices(form, tipos_creables)
     formaciones_procesadas = [
         registro
         for registro in Formacion.obtener_historial_completo()
         if registro['tipo'] in tipos_visibles
     ]
-    estados = _cargar_estados_registros()
-    for registro in formaciones_procesadas:
-        registro['estado'] = estados.get(registro['id_formacion'], 'borrador')
     formaciones_procesadas, pagination = _paginar_lista(formaciones_procesadas)
     instituciones = Institucion.query.all()
     comunidades = Comunidad.query.order_by(Comunidad.nombre_comunidad.asc()).all()
@@ -197,6 +203,180 @@ def formaciones_index():
         estados_transaccion=ESTADOS_TRANSACCION,
         pagination=pagination,
         per_page_options=(2, 3, 8),
+    )
+
+
+@comunitario_bp.route('/formaciones/estadisticas')
+@login_required
+def formaciones_estadisticas():
+    if not (has_permission('reportes_formaciones') or has_permission('reportes_sensibilizaciones')):
+        verificar_permiso_dinamico('reportes_formaciones')
+
+    tipos_reportables = _tipos_permitidos('reportes')
+    formato = request.args.get('formato')
+    tipo = request.args.get('tipo', '').strip()
+    destino = request.args.get('destino', '').strip()
+
+    try:
+        desde, hasta = parse_periodo(
+            request.args.get('desde', '').strip(),
+            request.args.get('hasta', '').strip(),
+        )
+        if tipo and tipo not in tipos_reportables:
+            raise ValueError('El tipo seleccionado no está disponible para su usuario.')
+        if destino and destino not in {'COMUNIDAD', 'INSTITUCION'}:
+            raise ValueError('El destino seleccionado no es válido.')
+    except ValueError as error:
+        if formato == 'csv':
+            abort(400, description=str(error))
+        flash(str(error), 'error')
+        desde, hasta, tipo, destino = None, None, '', ''
+
+    consulta = (
+        db.session.query(
+            Formacion.tipo_actividad,
+            Formacion.tipo_destino,
+            Actividad.fecha_actividad,
+            Actividad.poblacion,
+            Comunidad.nombre_comunidad,
+            Institucion.nombre_institucion,
+            Nivel.nombre_nivel,
+        )
+        .join(Actividad, Formacion.id_actividad == Actividad.id_actividad)
+        .join(Comunidad, Actividad.id_comunidad == Comunidad.id_comunidad)
+        .join(Nivel, Formacion.id_nivel == Nivel.id_nivel)
+        .outerjoin(Institucion, Formacion.id_institucion == Institucion.id_institucion)
+        .filter(Formacion.tipo_actividad.in_(tipos_reportables))
+    )
+    if desde:
+        consulta = consulta.filter(Actividad.fecha_actividad >= desde)
+    if hasta:
+        consulta = consulta.filter(Actividad.fecha_actividad <= hasta)
+    if tipo:
+        consulta = consulta.filter(Formacion.tipo_actividad == tipo)
+    if destino:
+        consulta = consulta.filter(Formacion.tipo_destino == destino)
+    registros = consulta.all()
+
+    por_tipo = Counter(registro[0] for registro in registros)
+    por_destino = Counter(registro[1] for registro in registros)
+    por_nivel = Counter(registro[6] for registro in registros)
+    por_mes = Counter(
+        registro[2].strftime('%Y-%m') for registro in registros if registro[2]
+    )
+    por_lugar = Counter(
+        (
+            'Institución' if registro[1] == 'INSTITUCION' else 'Comunidad',
+            (registro[5] or 'Sin institución')
+            if registro[1] == 'INSTITUCION'
+            else (registro[4] or 'Sin comunidad'),
+        )
+        for registro in registros
+    )
+    participaciones = sum(registro[3] or 0 for registro in registros)
+    etiquetas_tipo = {
+        'FORMACION': 'Formación',
+        'SENSIBILIZACION': 'Sensibilización',
+    }
+    etiquetas_destino = {
+        'COMUNIDAD': 'Comunidad',
+        'INSTITUCION': 'Institución',
+    }
+    distribuciones = [
+        crear_distribucion(
+            'Registros por tipo',
+            [
+                (etiquetas_tipo.get(nombre, nombre), cantidad, '')
+                for nombre, cantidad in sorted(por_tipo.items())
+            ],
+        ),
+        crear_distribucion(
+            'Registros por destino',
+            [
+                (etiquetas_destino.get(nombre, nombre), cantidad, '')
+                for nombre, cantidad in sorted(por_destino.items())
+            ],
+        ),
+        crear_distribucion(
+            'Destinos con más registros',
+            [
+                (f'{tipo_lugar}: {nombre}', cantidad, '')
+                for (tipo_lugar, nombre), cantidad in por_lugar.most_common(10)
+            ],
+        ),
+        crear_distribucion(
+            'Registros por nivel',
+            [(nombre, cantidad, '') for nombre, cantidad in sorted(por_nivel.items())],
+        ),
+        crear_distribucion(
+            'Registros por mes',
+            [(mes, cantidad, '') for mes, cantidad in sorted(por_mes.items())],
+        ),
+    ]
+    metricas = [
+        {
+            'etiqueta': 'Formaciones y sensibilizaciones',
+            'cantidad': len(registros),
+            'detalle': 'Registros que coinciden con el período y los filtros.',
+        },
+        {
+            'etiqueta': 'Participaciones reportadas',
+            'cantidad': participaciones,
+            'detalle': 'Suma del campo población de la actividad vinculada.',
+        },
+    ]
+    filtros = {
+        'desde': desde.isoformat() if desde else '',
+        'hasta': hasta.isoformat() if hasta else '',
+        'tipo': tipo,
+        'destino': destino,
+    }
+    if formato == 'csv':
+        return respuesta_csv(
+            'estadisticas_formaciones_sensibilizaciones.csv',
+            ['Sección', 'Categoría', 'Cantidad', 'Detalle'],
+            filas_csv_estadisticas(metricas, distribuciones),
+        )
+
+    query_csv = dict(filtros)
+    query_csv['formato'] = 'csv'
+    selectores = [
+        {
+            'nombre': 'tipo',
+            'etiqueta': 'Tipo de actividad',
+            'opciones': [
+                {'valor': valor, 'etiqueta': etiquetas_tipo.get(valor, valor)}
+                for valor in sorted(tipos_reportables)
+            ],
+        },
+        {
+            'nombre': 'destino',
+            'etiqueta': 'Destino',
+            'opciones': [
+                {'valor': 'COMUNIDAD', 'etiqueta': 'Comunidad'},
+                {'valor': 'INSTITUCION', 'etiqueta': 'Institución'},
+            ],
+        },
+    ]
+    return render_template(
+        'reportes/estadisticas.html',
+        titulo='Estadísticas de Formación y Sensibilización',
+        descripcion='Resumen de registros, destinos y participaciones reportadas.',
+        endpoint=request.endpoint,
+        volver_endpoint='comunitario.formaciones_index',
+        csv_url=url_for('comunitario.formaciones_estadisticas', **query_csv),
+        filtros=filtros,
+        selectores=selectores,
+        metricas=metricas,
+        distribuciones=distribuciones,
+        notas=[
+            'La población es una suma de participaciones reportadas y no identifica personas únicas.',
+            'Los resultados incluyen únicamente los tipos de registro que su usuario está autorizado a consultar.',
+        ],
+        periodo_texto='Rango aplicado: {} a {}.'.format(
+            filtros['desde'] or 'inicio',
+            filtros['hasta'] or 'hoy',
+        ),
     )
 
 
@@ -363,18 +543,19 @@ def formacion_nuevo():
             ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria=categoria)
             flash(f'{etiqueta.capitalize()} registrada con éxito.', 'success')
             return redirect(url_for('comunitario.formaciones_index'))
-        except Exception as e:
+        except ValueError as error:
             db.session.rollback()
-            flash(f'Error al registrar la formación: {str(e)}', 'error')
+            flash(str(error), 'error')
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('No se pudo registrar la formación o sensibilización.')
+            flash('No se pudo registrar el formulario. Revise los datos e intente nuevamente.', 'error')
 
     formaciones_procesadas = [
         registro
         for registro in Formacion.obtener_historial_completo()
         if registro['tipo'] in _tipos_permitidos('ver')
     ]
-    estados = _cargar_estados_registros()
-    for registro in formaciones_procesadas:
-        registro['estado'] = estados.get(registro['id_formacion'], 'borrador')
     formaciones_procesadas, pagination = _paginar_lista(formaciones_procesadas)
     return render_template(
         'formaciones/index.html',
@@ -413,6 +594,11 @@ def formacion_editar(id_formacion):
         id_tecnico_nuevo = parse_positive_int(
             request.form.get('edit_tecnico'), field='El técnico'
         )
+        tecnicos_asignados = {
+            asignacion.id_tecnico for asignacion in actividad.tecnicos_asociados
+        }
+        if id_tecnico_nuevo not in tecnicos_asignados:
+            raise ValueError('El técnico debe estar asignado a la actividad de origen.')
         tecnico_nuevo = Tecnico.query.get(id_tecnico_nuevo)
         if tecnico_nuevo is None:
             raise ValueError('El técnico seleccionado no existe.')
@@ -453,9 +639,13 @@ def formacion_editar(id_formacion):
             id_usuario=current_user.id_usuario, mensaje=mensaje, categoria=categoria
         )
         flash('Registro actualizado correctamente.', 'success')
-    except Exception as e:
+    except ValueError as error:
         db.session.rollback()
-        flash(f'Error al modificar: {str(e)}', 'error')
+        flash(str(error), 'error')
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('No se pudo actualizar la formación o sensibilización.')
+        flash('No se pudo actualizar el registro. Revise los datos e intente nuevamente.', 'error')
 
     return redirect(url_for('comunitario.formaciones_index'))
 
@@ -483,9 +673,10 @@ def formacion_eliminar(id_formacion):
         ServicioNotificacion.notificar_por_permiso('gestionar_formaciones', mensaje, emisor_id=current_user.id_usuario)
         ServicioNotificacion.crear_aviso(id_usuario=current_user.id_usuario, mensaje=mensaje, categoria='Formaciones')
         flash('Formación eliminada del historial (La actividad base se mantiene).', 'success')
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f'Error al eliminar: {str(e)}', 'error')
+        current_app.logger.exception('No se pudo eliminar la formación o sensibilización.')
+        flash('No se pudo eliminar el registro.', 'error')
 
     return redirect(url_for('comunitario.formaciones_index'))
 
@@ -518,7 +709,8 @@ def formacion_cambiar_estado(id_formacion):
         )
         db.session.commit()
         flash('Estado actualizado correctamente.', 'success')
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        flash(f'Error al cambiar estado: {str(e)}', 'error')
+        current_app.logger.exception('No se pudo actualizar el estado del registro comunitario.')
+        flash('No se pudo actualizar el estado del registro.', 'error')
     return redirect(url_for('comunitario.formaciones_index'))

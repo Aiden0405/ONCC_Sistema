@@ -39,32 +39,47 @@ Confirmar si el sistema evaluado cumple los requisitos seleccionados y si puede 
 ## 5. Criterios de entrada
 
 - [ ] Sistema instalado.
-- [ ] Usuarios creados.
-- [ ] Base de datos cargada.
+- [ ] Requisitos y versión/commit evaluado identificados.
+- [ ] Usuarios y datos sintéticos preparados.
+- [ ] Base de pruebas exclusiva confirmada (si aplica).
 - [ ] Casos de prueba aprobados.
-- [ ] Datos de prueba disponibles.
-- [ ] Herramienta de evidencia disponible.
+- [ ] Accesos autorizados y evidencia disponible.
 
-## 6. Criterios de aceptación
+## 6. Orden de ejecución
 
-- Ningún defecto crítico o bloqueante permanece abierto.
-- Al menos el porcentaje requerido por el profesor fue aprobado.
+| Orden | Nivel | Propósito | Ejecutado / evidencia |
+|---:|---|---|---|
+| 1 | Unitaria / componente | Verificar funciones y reglas aisladas |  |
+| 2 | Integración | Verificar colaboración entre componentes con datos controlados |  |
+| 3 | Humo | Confirmar rutas y flujos mínimos después de desplegar |  |
+| 4 | Funcional / API | Comparar operaciones y respuestas con requisitos |  |
+| 5 | Interfaz (UI), si aplica | Comprobar navegación y presentación en navegador |  |
+| 6 | Rendimiento, si está dentro del alcance | Medir bajo carga acordada y autorizada |  |
+| 7 | Aceptación | Usuario/evaluador confirma criterios de aceptación |  |
+| 8 | Regresión final | Repetir pruebas automatizadas pertinentes y registrar versión |  |
+
+No usar una prueba de carga como prueba de humo, ni declarar aceptado el sistema porque pase pytest. Completar solo los niveles que están dentro del alcance y marcar el resto como No ejecutado.
+
+## 7. Criterios de aceptación
+
+- Ningún defecto crítico o bloqueante permanece abierto, salvo decisión formal documentada.
+- El porcentaje exigido por el evaluador fue alcanzado: ______.
 - Los casos críticos fueron aprobados.
-- Los resultados quedaron asociados a capturas o registros.
+- Los resultados están asociados a evidencia y a una versión del sistema.
 - La implantación pudo completarse según el manual.
 
-## 7. Matriz de aceptación
+## 8. Matriz de aceptación
 
 | Requisito | Caso | Resultado esperado | Resultado obtenido | Estado | Evidencia |
 |---|---|---|---|---|---|
 | RF-001 | CP-001 |  |  | Pendiente |  |
 
-## 8. Incidencias
+## 9. Incidencias
 
 | ID | Caso | Severidad | Descripción | Evidencia | Responsable | Estado |
 |---|---|---|---|---|---|---|
 
-## 9. Decisión
+## 10. Decisión
 
 - [ ] Aceptado
 - [ ] Aceptado con observaciones

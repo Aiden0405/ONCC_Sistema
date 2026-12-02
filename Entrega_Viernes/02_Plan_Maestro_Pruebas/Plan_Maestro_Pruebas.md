@@ -1,79 +1,111 @@
 # Plan maestro de pruebas
 
-## 1. Propósito
+## 1. Control del documento
 
-Definir cómo se seleccionarán, ejecutarán y registrarán las pruebas del sistema asignado.
+| Campo | Valor |
+|---|---|
+| Sistema | ONCC / sistema asignado para evaluación |
+| Versión o commit evaluado | Completar antes de ejecutar |
+| Responsable | Completar |
+| Fecha y ambiente | Completar |
+| Base de datos | Identificar y confirmar que sea exclusiva de pruebas |
 
-## 2. Sistema y versión
+Este plan define el orden de ejecución y cómo registrar resultados. No afirma que los casos manuales, de aceptación, interfaz o rendimiento ya se hayan ejecutado.
 
-- Nombre:
-- Tecnología:
-- URL o ruta local:
-- Versión:
-- Base de datos:
-- Evaluador:
+## 2. Objetivo y alcance
 
-## 3. Alcance
+Comprobar requisitos seleccionados mediante verificaciones repetibles, de menor riesgo a mayor impacto:
 
-### Funcional
+1. Validación estática y descubrimiento de pruebas.
+2. Pruebas unitarias/de componentes.
+3. Pruebas de integración.
+4. Pruebas de humo.
+5. Pruebas funcionales manuales y de API.
+6. Pruebas de interfaz, si existe herramienta y casos configurados.
+7. Pruebas de rendimiento, en ambiente autorizado y aislado.
+8. Pruebas de aceptación contra los requisitos.
+9. Regresión final y cierre de evidencias.
 
-- Autenticación y autorización.
-- Operaciones principales del sistema.
-- Validaciones de formularios.
-- Persistencia de datos.
-- Reportes o exportaciones.
-- Navegación y flujo principal.
+## 3. Tipos de prueba y límites
 
-### No funcional
+| Tipo | Qué demuestra | Estado en ONCC | Evidencia |
+|---|---|---|---|
+| Unitaria / componente | Una función o controlador aislado, generalmente con dependencias simuladas | Automatizada con pytest | Salida pytest / JUnit |
+| Integración | Interacción real entre piezas o esquema en una base aislada | Migración con SQLite temporal; login integrado separado y con escritura a BD | Salida pytest y configuración segura del ambiente |
+| Humo | La app registra rutas y controles esenciales responden | Automatizada, alcance pequeño | Salida pytest |
+| API / backend | Respuesta de endpoints con datos y permisos conocidos | Casos automatizados o manuales según el caso | Código HTTP, respuesta y datos usados |
+| Interfaz (UI) | Flujo observado en navegador y presentación | Playwright/Selenium no configurados en este repositorio | Capturas o reporte de navegador, solo si se prepara |
+| Rendimiento | Tiempos y comportamiento bajo una carga definida | `tests/performance/locustfile.py` solo consulta `/`; es una muestra, no benchmark ni criterio de aceptación | CSV/reporte de Locust con ambiente y carga |
+| Aceptación | Requisito acordado satisfecho por usuario/evaluador | Plan y plantilla disponibles; los resultados deben completarse al ejecutar | Matriz requisito-caso y evidencia |
 
-- Usabilidad básica.
-- Rendimiento aceptable.
-- Seguridad visible.
-- Compatibilidad entre navegador/dispositivo.
-- Integridad y recuperación de datos.
+Una prueba de seguridad puede pertenecer a más de un nivel; por ejemplo, una autorización probada con dependencias simuladas es un componente automatizado, no una prueba de penetración.
 
-## 4. Estrategia
+## 4. Ambiente y datos
 
-### Pruebas manuales
+- Separar desarrollo, pruebas y producción.
+- Usar cuentas y registros sintéticos; no copiar datos personales reales.
+- Las pruebas marcadas `database` pueden crear datos persistentes en la base configurada. Solo ejecutarlas después de confirmar una base de pruebas exclusiva y preparada.
+- No usar los archivos SQLite, respaldos ni las bases configuradas para desarrollo/operación como destino de la suite.
+- Documentar motores, versiones, configuración y limpieza en `05_Base_Datos/Registro_Base_Pruebas.md`, sin escribir contraseñas ni secretos.
+- Para rendimiento, solicitar autorización y acordar host, concurrencia, duración y límites antes de generar tráfico.
 
-Se ejecutará un caso a la vez, registrando el resultado y la evidencia.
+## 5. Comandos de referencia para ONCC
 
-### Pruebas automatizadas
+Desde PowerShell en la raíz del repositorio:
 
-Solo se automatizarán acciones repetibles y verificables. En el proyecto propio existen actualmente pruebas de:
+```powershell
+.\venv\Scripts\python.exe -m compileall -q app migrations tests
+.\venv\Scripts\python.exe -m pytest --collect-only -q
+.\venv\Scripts\python.exe -m pytest tests -m "unit and not integration" -q
+.\venv\Scripts\python.exe -m pytest tests -m "integration and not database" -q
+.\venv\Scripts\python.exe -m pytest tests -m smoke -q
+```
 
-- Inicio de sesión.
-- Validación de contraseñas.
-- Rechazo de texto HTML en nombres.
-- Validación de números positivos.
+La integración que crea un usuario solo se ejecuta tras aislar la base:
 
-## 5. Datos de prueba
+```powershell
+.\venv\Scripts\python.exe -m pytest tests\integration\test_auth_integration.py -m database -v
+```
 
-- Usuarios válidos:
-- Usuarios inválidos:
-- Datos válidos:
-- Datos inválidos:
-- Datos límite:
-- Datos que puedan alterar registros:
+Regresión automatizada segura para un entorno sin base dedicada:
 
-## 6. Ambientes
+```powershell
+.\venv\Scripts\python.exe -m pytest tests -m "not database" -q
+```
 
-| Ambiente | Propósito | Estado |
-|---|---|---|
-| Desarrollo | Preparar casos | Pendiente |
-| Pruebas | Ejecutar evaluación | Pendiente |
-| Respaldo | Recuperar datos | Pendiente |
+La suite completa (`pytest tests`) incluye las pruebas `database`; no ejecutarla contra una base real, compartida o con datos institucionales.
 
-## 7. Clasificación de resultados
+## 6. Criterios de entrada y salida
 
-- **Aprobado:** el comportamiento coincide con lo esperado.
-- **Fallido:** existe una diferencia comprobable.
-- **Bloqueado:** una condición impide ejecutar el caso.
-- **No ejecutado:** todavía no se realizó.
+### Entrada
 
-## 8. Severidad de defectos
+- Requisitos y versión identificados.
+- Ambiente y base de pruebas confirmados.
+- Casos priorizados y datos de prueba disponibles.
+- Accesos autorizados.
 
-- Crítico: impide el uso principal o compromete datos.
-- Alto: afecta una función importante.
-- Medio: afecta una función secundaria o genera confusión.
-- Bajo: problema visual o textual sin bloqueo funcional.
+### Salida
+
+- Resultado de cada caso: Aprobado, Fallido, Bloqueado o No ejecutado.
+- Defectos con pasos reproducibles, severidad y evidencia.
+- Pruebas bloqueadas/no ejecutadas explicadas.
+- Ningún defecto crítico abierto para aceptación, salvo decisión documentada del evaluador.
+- Reporte de ejecución asociado al commit o versión evaluada.
+
+## 7. Registro de defectos
+
+| Severidad | Criterio |
+|---|---|
+| Crítica | Riesgo grave de seguridad/datos o sistema no utilizable |
+| Alta | Función principal rota o control importante ausente |
+| Media | Función secundaria incorrecta o flujo importante con alternativa |
+| Baja | Texto, presentación o inconveniente menor |
+
+## 8. Resultado de cada caso
+
+- **Aprobado:** coincide con el resultado esperado.
+- **Fallido:** existe una diferencia reproducible.
+- **Bloqueado:** una condición externa impide ejecutarlo.
+- **No ejecutado:** todavía no se ha intentado.
+
+La existencia de un test o de un pipeline no equivale a haber completado aceptación ni a haber ejecutado pruebas de rendimiento.
