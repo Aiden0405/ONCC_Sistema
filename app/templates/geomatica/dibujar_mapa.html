@@ -79,6 +79,25 @@
                     </div>
                 </div>
 
+                <div class="flex flex-wrap items-center gap-2">
+                    <input id="input-imagen-guia" type="file" accept="image/png,image/jpeg,image/webp" class="hidden">
+                    <button id="btn-cargar-guia" type="button" class="h-10 px-3 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md">
+                        <i data-lucide="image-plus" class="w-4 h-4 inline mr-1"></i> Cargar guía
+                    </button>
+                    <button id="btn-alinear-guia" type="button" disabled class="h-10 px-3 text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md disabled:opacity-50">
+                        <i data-lucide="crosshair" class="w-4 h-4 inline mr-1"></i> Alinear guía
+                    </button>
+                    <button id="btn-visibilidad-guia" type="button" disabled class="h-10 px-3 text-xs font-medium text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-md disabled:opacity-50">
+                        Ocultar guía
+                    </button>
+                    <label class="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300" title="Opacidad de la imagen guía">
+                        Opacidad <input id="opacidad-guia" type="range" min="10" max="90" value="60" disabled class="w-20 disabled:opacity-50">
+                    </label>
+                    <span id="estado-imagen-guia" role="status" aria-live="polite" class="text-xs text-gray-500 dark:text-gray-400">
+                        Sin guía cargada
+                    </span>
+                </div>
+
                 <!-- Botones de Historial -->
                 <div class="flex border border-gray-300 dark:border-gray-600 rounded-md overflow-hidden bg-white dark:bg-gray-800 shadow-sm h-10">
                     <button id="btn-deshacer" class="px-3 text-gray-500 hover:bg-gray-100 hover:text-blue-600 dark:text-gray-400 dark:hover:bg-gray-700 transition-colors border-r border-gray-200 dark:border-gray-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center" disabled>
@@ -172,8 +191,8 @@
             <div class="flex items-start space-x-3 pb-3 mb-3 border-b border-gray-100 dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20 p-3 rounded-lg">
                 <i data-lucide="info" class="w-5 h-5 mt-0.5 text-blue-500 dark:text-blue-400 flex-shrink-0"></i>
                 <p class="text-xs sm:text-sm text-gray-700 dark:text-gray-300">
-                    <span class="text-blue-700 dark:text-blue-400 font-bold block mb-1">Paso 1: Defina el Layout.</span>
-                    Utilice <b>"Insertar Marco"</b> para fijar el área de trabajo con relación de aspecto para impresión. Todo el contenido debe digitalizarse dentro de este recuadro.
+                    <span class="text-blue-700 dark:text-blue-400 font-bold block mb-1">Guía y área de trabajo.</span>
+                    Cargue una imagen de referencia y use <b>"Alinear guía"</b> para marcar sus esquinas inferior izquierda y superior derecha. Luego inserte el marco para impresión y digitalice sobre la guía.
                 </p>
             </div>
             
@@ -186,6 +205,7 @@
 window.ONCC_CONFIG = {
         mapaId: "{{ mapa.id_mapa_riesgo }}",
         urlCatalogo: "{{ url_for('catalogo.listar_simbologia') }}",
+        urlSubirImagenGuia: "{{ url_for('geomatica.subir_imagen_guia', mapa_id=mapa.id_mapa_riesgo) }}",
         csrfToken: "{{ csrf_token() }}"
     };
 </script>

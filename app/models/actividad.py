@@ -1,10 +1,14 @@
 from datetime import datetime
 from app import db
+from sqlalchemy import UniqueConstraint
 from sqlalchemy.orm import synonym
 
 class Actividad(db.Model):
     __tablename__ = 'actividad'
-    __table_args__ = {'extend_existing': True}
+    __table_args__ = (
+        UniqueConstraint('id_actividad', 'tipo_actividad', name='actividad_id_y_tipo_key'),
+        {'extend_existing': True},
+    )
 
     id_actividad = db.Column(db.Integer, primary_key=True)
     fecha_actividad = db.Column(db.Date, nullable=False)

@@ -179,7 +179,7 @@ def create_app(config_class=Config):
     from app.blueprints.mapas.controllers.riesgo import procesar_archivo as mapas_procesar_archivo
     from app.blueprints.mapas.controllers.riesgo import actualizar_elemento
     from app.blueprints.mapas.controllers.riesgo import eliminar_elemento
-    from app.blueprints.mapas.controllers.riesgo import archivo_mapa_riesgo
+    from app.blueprints.mapas.controllers.riesgo import archivo_mapa_riesgo, subir_imagen_guia
 
     # 🌦️ NUEVOS CONTROLADORES CLIMÁTICOS
     # Asegúrate de guardar el controlador generado previamente en app/blueprints/mapas/controllers/climaticos.py
@@ -284,6 +284,7 @@ def create_app(config_class=Config):
     app.add_url_rule('/geomatica/crear_mapa', endpoint='geomatica.crear_mapa', view_func=mapas_crear_mapa, methods=['POST'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>', endpoint='geomatica.obtener_mapa', view_func=mapas_obtener_mapa, methods=['GET'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>/archivo/<tipo>', endpoint='geomatica.archivo_mapa_riesgo', view_func=archivo_mapa_riesgo, methods=['GET'])
+    app.add_url_rule('/geomatica/mapas/<int:mapa_id>/imagen-guia', endpoint='geomatica.subir_imagen_guia', view_func=subir_imagen_guia, methods=['POST'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>', endpoint='geomatica.actualizar_mapa', view_func=mapas_actualizar_mapa, methods=['PUT'])
     app.add_url_rule('/geomatica/mapas/<int:mapa_id>', endpoint='geomatica.eliminar_mapa', view_func=mapas_eliminar_mapa, methods=['DELETE'])    
     app.add_url_rule('/geomatica/elementos/<int:id_elemento>', endpoint='geomatica.actualizar_elemento', view_func=actualizar_elemento, methods=['PUT'])

@@ -136,29 +136,27 @@
         if (filtrados.length === 0) return tbody.innerHTML = `<tr><td colspan="5" class="px-6 py-8 text-center text-gray-500">Sin resultados.</td></tr>`;
 
         filtrados.forEach(mapa => {
-            const btnCenter = mapa.tipo_archivo === 'Imagen' 
-                ? `<button 
+            const btnCenter = `<a
+    href="/geomatica/dibujar/${mapa.id}"
+    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors shadow-sm cursor-pointer"
+    title="Digitalizar o editar el mapa">
+    <i data-lucide="map" class="w-3.5 h-3.5 text-indigo-600"></i>
+    <span>Digitalizar</span>
+</a>${mapa.tipo_archivo === 'Imagen' ? `<button
     type="button"
     data-id="${mapa.id}"
     data-nombre="${escapeHTML(mapa.nombre || '')}"
-    onclick="prepararVerImagen(this)" 
+    onclick="prepararVerImagen(this)"
     class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shadow-sm cursor-pointer"
-    title="Ver Imagen del Mapa">
+    title="Ver imagen base">
     <i data-lucide="image" class="w-3.5 h-3.5 text-emerald-600"></i>
-    <span>Ver Imagen</span>
-</button>`
-: `<a 
-    href="/geomatica/dibujar/${mapa.id}" 
-    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors shadow-sm cursor-pointer"
-    title="Dibujar o Editar Capas">
-    <i data-lucide="map" class="w-3.5 h-3.5 text-indigo-600"></i>
-    <span>Dibujar</span>
-</a>`;
+    <span>Ver imagen</span>
+</button>` : ''}`;
             tbody.innerHTML += `
                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50">
                     <td class="px-6 py-4 flex flex-col font-medium"><span>${escapeHTML(mapa.nombre)}</span><span class="text-[10px] text-gray-400 truncate w-48">${escapeHTML(mapa.descripcion)}</span></td>
                     <td class="px-6 py-4">${escapeHTML(mapa.comunidad)}</td>
-                    <td class="px-6 py-4"><span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">${mapa.tipo_archivo}</span></td>
+                    <td class="px-6 py-4"><span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">${escapeHTML(mapa.tipo_archivo)}</span></td>
                     <td class="px-6 py-4 text-xs">${mapa.fecha_creacion ? new Date(mapa.fecha_creacion).toLocaleString() : 'N/A'}</td>
                 <td class="px-6 py-4 text-right space-x-2 whitespace-nowrap">
                     <!-- Botón Editar con datos en data attributes (Anti-errores de comillas/saltos de línea) -->
@@ -194,18 +192,31 @@
 
     function verImagenMapa(id, nombre) {
         Swal.fire({ title: 'Cargando...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-        fetch(`/geomatica/mapas/${id}`).then(res => res.json()).then(data => {
-            if(data.ruta_imagen_mapa) Swal.fire({ title: nombre, imageUrl: data.ruta_imagen_mapa, width: 'auto', confirmButtonColor: '#16a34a', customClass: { image: 'rounded-lg' } });
-            else Swal.fire('Error', 'Imagen no encontrada.', 'error');
-        });
+        fetch(`/geomatica/mapas/${id}`)
+            .then(res => {
+                if (!res.ok) throw new Error('No se pudo consultar el mapa.');
+                return res.json();
+            })
+            .then(data => {
+                if (data.imagen_guia_no_disponible) {
+                    throw new Error('El archivo de imagen no está disponible en el servidor. Vuelve a cargarlo desde el editor.');
+                }
+                if (!data.ruta_imagen_mapa) throw new Error('Imagen no encontrada.');
+                Swal.fire({ title: nombre, imageUrl: data.ruta_imagen_mapa, width: 'auto', confirmButtonColor: '#16a34a', customClass: { image: 'rounded-lg' } });
+            })
+            .catch(error => Swal.fire('Error', error.message, 'error'));
+    }
+
+    function prepararVerImagen(btn) {
+        verImagenMapa(btn.dataset.id, btn.dataset.nombre);
     }
 
     async function editarMetadatosMapa(id, nombre, desc) {
         const { value: form } = await Swal.fire({
             title: 'Editar Mapa',
             html: `<div class="text-left space-y-4">
-                    <div><label class="block text-xs uppercase text-gray-600">Nombre</label><input id="swal-nm" class="w-full mt-1 p-2 border rounded-md" value="${nombre}"></div>
-                    <div><label class="block text-xs uppercase text-gray-600">Descripción</label><textarea id="swal-ds" class="w-full mt-1 p-2 border rounded-md">${desc}</textarea></div>
+                    <div><label class="block text-xs uppercase text-gray-600">Nombre</label><input id="swal-nm" class="w-full mt-1 p-2 border rounded-md" value="${escapeHTML(nombre)}"></div>
+                    <div><label class="block text-xs uppercase text-gray-600">Descripción</label><textarea id="swal-ds" class="w-full mt-1 p-2 border rounded-md">${escapeHTML(desc)}</textarea></div>
                    </div>`,
             showCancelButton: true, confirmButtonText: 'Guardar', confirmButtonColor: '#16a34a',
             preConfirm: () => {

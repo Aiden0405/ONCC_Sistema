@@ -1,7 +1,6 @@
 from app import db
 from geoalchemy2 import Geometry
 from sqlalchemy.dialects.postgresql import JSONB
-from datetime import datetime
 from sqlalchemy import func, ForeignKeyConstraint, UniqueConstraint
 
 
@@ -35,7 +34,7 @@ class MapaRiesgo(db.Model):
     
     # SOLUCIÓN 3: AQUÍ SE GUARDA EL LAYOUT
     # Guardará las coordenadas como JSON: [[lat_sw, lng_sw], [lat_ne, lng_ne]]
-    limites_layout = db.Column(JSONB, nullable=True) 
+    _limites_configuracion = db.Column('limites_layout', JSONB, nullable=True)
 
     id_actividad = db.Column(db.Integer, nullable=False)
     tipo_actividad = db.Column(db.String(50), nullable=False)
@@ -51,6 +50,40 @@ class MapaRiesgo(db.Model):
     )
     
     elementos = db.relationship('ElementosMapaRiesgo', backref='mapa', cascade="all, delete-orphan")
+
+    def _leer_limites(self):
+        configuracion = self._limites_configuracion
+        if isinstance(configuracion, dict) and configuracion.get('_oncc_version') == 1:
+            return configuracion.get('layout'), configuracion.get('imagen')
+        return configuracion, None
+
+    def _guardar_limites(self, layout, imagen):
+        if imagen is None:
+            self._limites_configuracion = layout
+        else:
+            self._limites_configuracion = {
+                '_oncc_version': 1,
+                'layout': layout,
+                'imagen': imagen,
+            }
+
+    @property
+    def limites_layout(self):
+        return self._leer_limites()[0]
+
+    @limites_layout.setter
+    def limites_layout(self, valor):
+        _, imagen = self._leer_limites()
+        self._guardar_limites(valor, imagen)
+
+    @property
+    def limites_imagen(self):
+        return self._leer_limites()[1]
+
+    @limites_imagen.setter
+    def limites_imagen(self, valor):
+        layout, _ = self._leer_limites()
+        self._guardar_limites(layout, valor)
 
 
 class ElementosMapaRiesgo(db.Model):
