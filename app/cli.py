@@ -1,5 +1,6 @@
 import os
 import secrets
+from pathlib import Path
 from flask import current_app
 from app import db
 from app.models.usuario import Usuario
@@ -13,10 +14,32 @@ def register_cli_commands(app):
         """Seed initial data: roles, permissions and admin user."""
         do_seed()
 
+    @app.cli.command('security-db-upgrade')
+    def security_db_upgrade_cmd():
+        """Upgrade only the security database using its isolated migration history."""
+        upgrade_security_database()
+
     @app.cli.command('assign-super-role')
     def assign_super_role_cmd():
         """Crear rol super y asociarlo a usuarios cuyo campo `rol` coincida."""
         assign_super_role()
+
+
+def upgrade_security_database():
+    from alembic import command
+    from alembic.config import Config
+
+    security_engine = db.engines.get('seguridad')
+    if security_engine is None:
+        raise RuntimeError("No está configurado el bind de base de datos 'seguridad'.")
+
+    migration_directory = Path(current_app.root_path).parent / 'migrations_security'
+    alembic_config = Config()
+    alembic_config.set_main_option('script_location', str(migration_directory))
+
+    with security_engine.connect() as connection:
+        alembic_config.attributes['connection'] = connection
+        command.upgrade(alembic_config, 'head')
 
 
 def do_seed():

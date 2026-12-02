@@ -1190,7 +1190,7 @@ function exportarEstadisticaEquipos() {
             ids.push(fila.dataset.id);
         }
     });
-    const baseUrl = "{{ url_for('inventario.estadistica_equipos') }}";
+    const baseUrl = "{{ url_for('logistica.estadistica_equipos') }}";
     const url = hayFiltrosActivos('.filtro-tabla') ? baseUrl + '?ids=' + ids.join(',') : baseUrl;
     window.open(url, '_blank');
 }
@@ -1203,7 +1203,7 @@ function exportarEstadisticaMovimientos() {
             ids.push(fila.dataset.id);
         }
     });
-    const baseUrl = "{{ url_for('inventario.estadistica_movimientos') }}";
+    const baseUrl = "{{ url_for('logistica.estadistica_movimientos') }}";
     const url = hayFiltrosActivos('.filtro-movimientos') ? baseUrl + '?ids=' + ids.join(',') : baseUrl;
     window.open(url, '_blank');
 }

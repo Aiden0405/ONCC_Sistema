@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock
 
-from flask import Flask
+from flask import Flask, url_for
 from flask_login import LoginManager, login_user
 from sqlalchemy.exc import IntegrityError
 
@@ -268,3 +268,37 @@ def test_cp_uni_07_04_cese_borrado_logico_tecnico_conserva_historial(monkeypatch
                 assert bitacoras[0].modulo == "tecnicos"
                 assert bitacoras[0].registro_id == 10
                 assert bitacoras[0].accion == "eliminacion"
+
+
+def test_estadistica_tecnicos_endpoint_renderiza_y_filtra_ids(monkeypatch):
+    app = _crear_app_logistica()
+    usuario_admin = MagicMock(
+        id=1,
+        id_usuario=1,
+        nombre_usuario="admin_oncc",
+        is_authenticated=True,
+        is_active=True,
+    )
+    tecnicos = [
+        {"id_usuario": 2, "nombre_usuario": "Técnico A", "estatus": True},
+        {"id_usuario": 3, "nombre_usuario": "Técnico B", "estatus": False},
+    ]
+
+    with app.app_context():
+        monkeypatch.setattr(tec_ctrl, "verificar_permiso_dinamico", lambda *a, **kw: None)
+        monkeypatch.setattr(tec_ctrl.TecnicoService, "listar_tecnicos", lambda: [object()])
+        monkeypatch.setattr(tec_ctrl.TecnicoService, "serializar", lambda usuarios: tecnicos)
+        generar_pdf = MagicMock(return_value=b"%PDF")
+        monkeypatch.setattr(tec_ctrl.TecnicoService, "generar_reporte_pdf", generar_pdf)
+
+        with app.test_request_context("/tecnicos-campo"):
+            assert url_for("logistica.estadistica_tecnicos") == "/tecnicos-campo/estadistica"
+
+        with app.test_request_context("/tecnicos-campo/estadistica?ids=2"):
+            login_user(usuario_admin)
+            respuesta = tec_ctrl.estadistica_tecnicos()
+
+        assert respuesta.status_code == 200
+        assert respuesta.mimetype == "application/pdf"
+        assert respuesta.get_data() == b"%PDF"
+        assert generar_pdf.call_args.args[0] == [tecnicos[0]]
