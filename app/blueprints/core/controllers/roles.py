@@ -386,6 +386,18 @@ def rol_gestionar_permisos(rol_id):
     permisos_por_id = {permiso.id_modulo: permiso for permiso in permisos}
     modulos = ModuloSistema.query.order_by(ModuloSistema.nombre).all()
     relaciones_modulo_permiso = ModuloPermiso.query.all()
+    ids_modulos_mapa_funcionales = {
+        modulo.id_modulo_sistema
+        for modulo in modulos
+        if modulo.clave in {
+            'mapas_riesgo', 'mapas_climaticos', 'elementos_mapa', 'simbologia',
+        }
+    }
+    permisos_mapa_funcionales = {
+        relacion.id_modulo
+        for relacion in relaciones_modulo_permiso
+        if relacion.id_modulo_sistema in ids_modulos_mapa_funcionales
+    }
     acciones_por_modulo = {modulo.id_modulo_sistema: [] for modulo in modulos}
     permisos_en_modulos = set()
     for relacion in relaciones_modulo_permiso:
@@ -400,6 +412,16 @@ def rol_gestionar_permisos(rol_id):
     acciones_formacion_sensibilizacion = []
     grupo_formacion_agregado = False
     for modulo in modulos:
+        if (
+            (modulo.clave == 'mapas' or modulo.nombre.strip().lower() == 'mapas')
+            and not any(
+                permiso.nombre_modulo not in LEGACY_PERMISSION_NAMES
+                and permiso.id_modulo not in permisos_mapa_funcionales
+                for _, permiso in acciones_por_modulo[modulo.id_modulo_sistema]
+            )
+        ):
+            continue
+
         if modulo.clave in {'formaciones', 'sensibilizaciones'}:
             if not grupo_formacion_agregado:
                 matriz.append((
