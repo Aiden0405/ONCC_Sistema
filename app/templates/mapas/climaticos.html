@@ -1,4 +1,7 @@
 {% extends 'base.html' %}
+{% set puede_registrar_mapas_climaticos = has_permission('registrar_mapas_climaticos') or is_superuser() %}
+{% set puede_editar_mapas_climaticos = has_permission('editar_mapas_climaticos') or is_superuser() %}
+{% set puede_eliminar_mapas_climaticos = has_permission('eliminar_mapas_climaticos') or is_superuser() %}
 {% block title %}Mapas Climáticos - ONCC{% endblock %}
 
 {% block content %}
@@ -12,9 +15,11 @@
             <p class="text-sm text-gray-500 dark:text-gray-400">Procesamiento de isoyetas, isotermas e inyección de datos SSBC.</p>
         </div>
         <div class="flex items-center gap-2">
+            {% if puede_registrar_mapas_climaticos %}
             <button onclick="abrirModalCarga()" class="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-md shadow-sm hover:bg-blue-700 transition-colors text-sm font-medium">
                 <i data-lucide="upload-cloud" class="w-4 h-4 mr-2"></i> Subir Imagen Climática
             </button>
+            {% endif %}
         </div>
     </div>
 
@@ -164,14 +169,18 @@
     </div>
 
     <div class="flex justify-between items-center pt-4 border-t border-gray-200 dark:border-gray-700">
+        {% if puede_eliminar_mapas_climaticos %}
         <button type="button" id="btnEliminarMes" onclick="eliminarMesClimatico()" class="hidden px-4 py-2 text-sm font-medium text-red-600 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 flex items-center">
             <i data-lucide="trash-2" class="w-4 h-4 mr-2"></i> Eliminar Mes
         </button>
+        {% endif %}
         <div class="flex space-x-3 ml-auto">
             <button type="button" onclick="cerrarModalRegistrarDatos()" class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">Cancelar</button>
+            {% if puede_registrar_mapas_climaticos or puede_editar_mapas_climaticos %}
             <button type="submit" id="btnGuardarMes" class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm flex items-center">
                 <i data-lucide="save" class="w-4 h-4 mr-2"></i> <span id="lblBtnGuardar">Guardar Mes</span>
             </button>
+            {% endif %}
         </div>
     </div>
 </form>
@@ -185,6 +194,10 @@
     let mapasClimaticosData = []; 
     let modoEdicion = false;
     const csrfToken = "{{ csrf_token() }}";
+    const puedeRegistrarDatosClimaticos = {{ puede_registrar_mapas_climaticos|tojson }};
+    const puedeEditarDatosClimaticos = {{ puede_editar_mapas_climaticos|tojson }};
+    const puedeEliminarMapasClimaticos = {{ puede_eliminar_mapas_climaticos|tojson }};
+    const puedeModificarDatosClimaticos = puedeRegistrarDatosClimaticos || puedeEditarDatosClimaticos;
 
     // RUTAS DEL CRUD BACKEND
     const URL_CARGAR = "{{ url_for('mapas.cargar_mes_climatico') }}";
@@ -331,6 +344,9 @@ function generarTablaDias(datosExistentes = {}) {
 
         filtrados.forEach(mapa => {
             const idMapa = mapa.id || mapa.id_mapa_climatico;
+            const botonEliminar = puedeEliminarMapasClimaticos
+                ? `<button onclick="eliminarMapaClimatico(${idMapa})" class="text-red-600 hover:text-red-900" title="Eliminar"><i data-lucide="trash-2" class="w-4 h-4 inline"></i></button>`
+                : '';
             tbody.innerHTML += `
                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
                     <td class="px-6 py-4 font-medium uppercase tracking-tight text-blue-700 dark:text-blue-400">${mapa.tipo_de_mapa}</td>
@@ -343,9 +359,7 @@ function generarTablaDias(datosExistentes = {}) {
                         <button onclick="verImagenClimatica('${mapa.url_mapa}')" class="text-blue-600 hover:text-blue-900" title="Ver Mapa">
                             <i data-lucide="image" class="w-4 h-4 inline"></i>
                         </button>
-                        <button onclick="eliminarMapaClimatico(${idMapa})" class="text-red-600 hover:text-red-900" title="Eliminar">
-                            <i data-lucide="trash-2" class="w-4 h-4 inline"></i>
-                        </button>
+                        ${botonEliminar}
                     </td>
                 </tr>
             `;
@@ -403,7 +417,7 @@ function generarTablaDias(datosExistentes = {}) {
             ? "w-full text-xs p-1.5 border rounded bg-gray-100 text-gray-400 cursor-not-allowed dark:bg-gray-800 dark:text-gray-500"
             : "w-full text-xs p-1.5 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white";
         
-        const stateAttr = esFuturo ? 'disabled' : 'required';
+        const stateAttr = esFuturo ? 'disabled' : puedeModificarDatosClimaticos ? 'required' : 'readonly';
 
         tbody.innerHTML += `
             <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50 ${esFuturo ? 'bg-gray-50/50 dark:bg-gray-800/30' : ''}">
@@ -750,10 +764,13 @@ async function consultarYCargarMes() {
 
     const badge = document.getElementById('badgeEstadoCrud');
     const btnEliminar = document.getElementById('btnEliminarMes');
+    const btnGuardar = document.getElementById('btnGuardarMes');
     const lblGuardar = document.getElementById('lblBtnGuardar');
 
     if (!idEquipo || !anio || !mes) {
         generarTablaDias();
+        if (btnEliminar) btnEliminar.classList.add('hidden');
+        if (btnGuardar) btnGuardar.classList.toggle('hidden', !puedeRegistrarDatosClimaticos);
         return;
     }
 
@@ -778,8 +795,11 @@ async function consultarYCargarMes() {
                 badge.className = "px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800";
                 badge.innerText = `Datos Cargados (${data.registros.length} días)`;
             }
-            lblGuardar.innerText = "Actualizar Mes";
-            btnEliminar.classList.remove('hidden');
+            if (lblGuardar) lblGuardar.innerText = "Actualizar Mes";
+            if (btnEliminar) {
+                btnEliminar.classList.toggle('hidden', !puedeEliminarMapasClimaticos);
+            }
+            if (btnGuardar) btnGuardar.classList.toggle('hidden', !puedeEditarDatosClimaticos);
         } else {
             modoEdicion = false;
             generarTablaDias();
@@ -787,8 +807,9 @@ async function consultarYCargarMes() {
                 badge.className = "px-2 py-0.5 text-xs font-semibold rounded-full bg-green-100 text-green-800";
                 badge.innerText = "Nuevo Registro";
             }
-            lblGuardar.innerText = "Guardar Mes";
-            btnEliminar.classList.add('hidden');
+            if (lblGuardar) lblGuardar.innerText = "Guardar Mes";
+            if (btnEliminar) btnEliminar.classList.add('hidden');
+            if (btnGuardar) btnGuardar.classList.toggle('hidden', !puedeRegistrarDatosClimaticos);
         }
     } catch (err) {
         console.error("Error al consultar datos:", err);

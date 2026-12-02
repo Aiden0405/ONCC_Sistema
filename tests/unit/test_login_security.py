@@ -9,6 +9,18 @@ from app import create_app
 from app.services import login_security
 
 
+def test_login_page_has_accessible_password_visibility_toggle():
+    app = create_app()
+    app.config['WTF_CSRF_ENABLED'] = False
+
+    response = app.test_client().get('/auth/login')
+
+    assert response.status_code == 200
+    assert b'data-password-toggle="login-password"' in response.data
+    assert b'aria-label="Mostrar contrase\xc3\xb1a"' in response.data
+    assert b'class="hidden absolute inset-y-0 right-0' in response.data
+
+
 class RecentAttemptsQuery:
     def __init__(self, counts):
         self.counts = iter(counts)

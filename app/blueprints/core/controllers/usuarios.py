@@ -218,6 +218,10 @@ def usuario_nuevo():
             flash('Nombre, correo, rol y contraseña son obligatorios.', 'error')
             roles = _roles_asignables()
             return render_template('usuarios/formulario.html', roles=roles)
+        if password != (request.form.get('password_confirm') or ''):
+            flash('Las contraseñas no coinciden.', 'error')
+            roles = _roles_asignables()
+            return render_template('usuarios/formulario.html', roles=roles)
             
         try:
             nombre = validate_person_text(nombre, field='El nombre')
@@ -300,6 +304,11 @@ def usuario_editar(usuario_id):
         estado_anterior = usuario.estatus
         nombre_anterior = usuario.nombre_usuario
         credencial_actualizada = False
+        nueva_pass = request.form.get('password') or ''
+        confirmacion_pass = request.form.get('password_confirm') or ''
+        if (nueva_pass or confirmacion_pass) and nueva_pass != confirmacion_pass:
+            flash('Las contraseñas no coinciden.', 'error')
+            return redirect(url_for('core.usuario_editar', usuario_id=usuario.id_usuario))
         nombre = (request.form.get('nombre_usuario') or '').strip()
         id_rol_form = request.form.get('id_rol')
         estatus_form = request.form.get('estatus')
@@ -330,7 +339,6 @@ def usuario_editar(usuario_id):
                 flash(str(error), 'error')
                 return redirect(url_for('core.usuario_index'))
 
-        nueva_pass = request.form.get('password') or ''
         if nueva_pass:
             try:
                 validate_new_password(nueva_pass)
@@ -410,6 +418,12 @@ def usuario_eliminar(usuario_id):
 def usuario_perfil():
     usuario = Usuario.query.get_or_404(current_user.id_usuario)
     if request.method == 'POST':
+        nueva_pass = request.form.get('password') or ''
+        confirmacion_pass = request.form.get('password_confirm') or ''
+        if (nueva_pass or confirmacion_pass) and nueva_pass != confirmacion_pass:
+            flash('Las contraseñas no coinciden.', 'error')
+            return redirect(url_for('core.usuario_perfil'))
+
         nombre_anterior = usuario.nombre_usuario
         nombre = (request.form.get('nombre_usuario') or usuario.nombre_usuario).strip()
         try:
@@ -418,7 +432,6 @@ def usuario_perfil():
             flash(str(error), 'error')
             return redirect(url_for('core.usuario_index'))
 
-        nueva_pass = request.form.get('password') or ''
         credencial_actualizada = bool(nueva_pass)
         if nueva_pass:
             try:

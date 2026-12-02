@@ -1,4 +1,8 @@
 {% extends 'base.html' %}
+{% set puede_registrar_mapas_riesgo = has_permission('registrar_mapas_riesgo') or is_superuser() %}
+{% set puede_editar_mapas_riesgo = has_permission('editar_mapas_riesgo') or is_superuser() %}
+{% set puede_eliminar_mapas_riesgo = has_permission('eliminar_mapas_riesgo') or is_superuser() %}
+{% set puede_ver_elementos_mapa = has_permission('ver_elementos_mapa') or is_superuser() %}
 {% block title %}Mapas de Riesgo - Administrar{% endblock %}
 
 {% block content %}
@@ -8,10 +12,12 @@
             <h1 class="text-2xl font-bold dark:text-white text-gray-800">Panel de Mapas de Riesgo</h1>
             <p class="text-sm dark:text-gray-400 text-gray-500">Gestione, filtre y actualice las capas geográficas de riesgo registradas en el sistema.</p>
         </div>
-        {% if current_user.id_rol|int in (1, 2) or current_user.has_permission('reportes_mapas_riesgo') or current_user.rol == config.SUPER_ROLE_NAME %}<a href="{{ url_for('mapas.reporte_mapas_riesgo') }}" class="inline-flex items-center justify-center px-3 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-100 text-sm font-medium"><i data-lucide="download" class="mr-1 w-4 h-4"></i> Reporte</a>{% endif %}
+        {% if has_permission('reportes_mapas_riesgo') or is_superuser() %}<a href="{{ url_for('mapas.reporte_mapas_riesgo') }}" class="inline-flex items-center justify-center px-3 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-100 text-sm font-medium"><i data-lucide="download" class="mr-1 w-4 h-4"></i> Reporte</a>{% endif %}
+        {% if puede_registrar_mapas_riesgo %}
         <a href="{{ url_for('geomatica.carga_ssbc') }}" class="inline-flex items-center justify-center px-4 py-2 bg-green-600 text-white rounded-md shadow-sm hover:bg-green-700 transition-colors text-sm font-medium">
             <i data-lucide="map" class="w-4 h-4 mr-2"></i> Registrar Nuevo Mapa
         </a>
+        {% endif %}
     </div>
     
     <div class="max-w-64rem mx-auto bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-6">
@@ -92,6 +98,9 @@
     let columnaOrden = 'fecha_creacion';
     let ordenAscendente = false; 
     const csrfToken = "{{ csrf_token() }}";
+    const puedeEditarMapaRiesgo = {{ puede_editar_mapas_riesgo|tojson }};
+    const puedeEliminarMapaRiesgo = {{ puede_eliminar_mapas_riesgo|tojson }};
+    const puedeVerElementosMapa = {{ puede_ver_elementos_mapa|tojson }};
 
     const escapeHTML = str => {
         if (!str) return '';
@@ -138,7 +147,13 @@
         filtrados.forEach(mapa => {
             const btnCenter = mapa.tipo_archivo === 'Imagen' 
                 ? `<button onclick="verImagenMapa(${mapa.id}, '${escapeHTML(mapa.nombre).replace(/'/g, "\\'")}')" class="text-green-600 hover:text-green-900" title="Ver"><i data-lucide="image" class="w-4 h-4 inline"></i></button>`
-                : `<a href="/geomatica/dibujar/${mapa.id}" class="text-green-600 hover:text-green-900" title="Editar"><i data-lucide="map" class="w-4 h-4 inline"></i></a>`;
+                : (puedeVerElementosMapa ? `<a href="/geomatica/dibujar/${mapa.id}" class="text-green-600 hover:text-green-900" title="Ver elementos del mapa"><i data-lucide="map" class="w-4 h-4 inline"></i></a>` : '');
+            const btnEditar = puedeEditarMapaRiesgo
+                ? `<button onclick="editarMetadatosMapa(${mapa.id}, '${escapeHTML(mapa.nombre).replace(/'/g, "\\'")}', '${escapeHTML(mapa.descripcion).replace(/'/g, "\\'")}')" class="text-yellow-600 hover:text-yellow-900" title="Editar Info"><i data-lucide="edit" class="w-4 h-4 inline"></i></button>`
+                : '';
+            const btnEliminar = puedeEliminarMapaRiesgo
+                ? `<button onclick="eliminarMapa(${mapa.id})" class="text-red-600 hover:text-red-900" title="Eliminar"><i data-lucide="trash-2" class="w-4 h-4 inline"></i></button>`
+                : '';
             
             tbody.innerHTML += `
                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50">
@@ -147,9 +162,9 @@
                     <td class="px-6 py-4"><span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">${mapa.tipo_archivo}</span></td>
                     <td class="px-6 py-4 text-xs">${mapa.fecha_creacion ? new Date(mapa.fecha_creacion).toLocaleString() : 'N/A'}</td>
                     <td class="px-6 py-4 text-right space-x-2">
-                        <button onclick="editarMetadatosMapa(${mapa.id}, '${escapeHTML(mapa.nombre).replace(/'/g, "\\'")}', '${escapeHTML(mapa.descripcion).replace(/'/g, "\\'")}')" class="text-yellow-600 hover:text-yellow-900" title="Editar Info"><i data-lucide="edit" class="w-4 h-4 inline"></i></button>
+                        ${btnEditar}
                         ${btnCenter}
-                        <button onclick="eliminarMapa(${mapa.id})" class="text-red-600 hover:text-red-900" title="Eliminar"><i data-lucide="trash-2" class="w-4 h-4 inline"></i></button>
+                        ${btnEliminar}
                     </td>
                 </tr>
             `;

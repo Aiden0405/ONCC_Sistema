@@ -274,6 +274,79 @@ def test_formaciones_and_sensibilizaciones_share_one_role_matrix_section(monkeyp
     }
 
 
+def test_legacy_generic_maps_module_is_not_shown_in_role_matrix(monkeypatch):
+    app = create_app()
+    legacy_permissions = [
+        SimpleNamespace(id_modulo=901, nombre_modulo='ver_mapas'),
+        SimpleNamespace(id_modulo=902, nombre_modulo='gestionar_geomatica'),
+        SimpleNamespace(id_modulo=903, nombre_modulo='ver_mapas_riesgo'),
+    ]
+    modules = [
+        SimpleNamespace(id_modulo_sistema=47, clave='mapas', nombre='Mapas'),
+        SimpleNamespace(
+            id_modulo_sistema=48,
+            clave='mapas_riesgo',
+            nombre='Mapas de Riesgo',
+        ),
+    ]
+    module_permissions = [
+        SimpleNamespace(id_modulo_sistema=47, id_modulo=901, accion='leer'),
+        SimpleNamespace(id_modulo_sistema=47, id_modulo=902, accion='administrar'),
+        SimpleNamespace(id_modulo_sistema=47, id_modulo=903, accion='leer'),
+        SimpleNamespace(id_modulo_sistema=48, id_modulo=903, accion='leer'),
+    ]
+    role = SimpleNamespace(id_rol=7, nombre_rol='Operador', permissions=[])
+    captured = {}
+
+    monkeypatch.setattr(roles, 'verificar_permiso_dinamico', lambda _name: None)
+    monkeypatch.setattr(
+        roles,
+        'Permission',
+        SimpleNamespace(
+            query=SimpleNamespace(
+                order_by=lambda *_args: SimpleNamespace(
+                    all=lambda: legacy_permissions
+                )
+            ),
+            nombre_modulo='nombre_modulo',
+        ),
+    )
+    monkeypatch.setattr(
+        roles,
+        'ModuloSistema',
+        SimpleNamespace(
+            query=SimpleNamespace(
+                order_by=lambda *_args: SimpleNamespace(all=lambda: modules)
+            ),
+            nombre='nombre',
+        ),
+    )
+    monkeypatch.setattr(
+        roles,
+        'ModuloPermiso',
+        SimpleNamespace(query=SimpleNamespace(all=lambda: module_permissions)),
+    )
+    monkeypatch.setattr(
+        roles,
+        'Role',
+        SimpleNamespace(query=SimpleNamespace(get_or_404=lambda _id: role)),
+    )
+    monkeypatch.setattr(roles, 'is_superuser_role', lambda _name: False)
+    monkeypatch.setattr(
+        roles,
+        'render_template',
+        lambda _template, **context: captured.update(context) or 'rendered',
+    )
+
+    with app.test_request_context('/admin/roles/7/permisos'):
+        login_user(AuthenticatedUser())
+        response = roles.rol_gestionar_permisos(7)
+
+    assert response == 'rendered'
+    assert all(module_key != 'mapas' for module_key, _, _ in captured['matriz'])
+    assert any(module_key == 'mapas_riesgo' for module_key, _, _ in captured['matriz'])
+
+
 def test_missing_read_permission_message_is_shown_on_matrix_response(monkeypatch):
     app = create_app()
     read_permission = SimpleNamespace(id_modulo=901, nombre_modulo='ver_informes')

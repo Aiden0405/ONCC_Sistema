@@ -91,11 +91,31 @@
 
                     <div class="space-y-1 md:col-span-2">
                         <label class="block text-xs font-semibold uppercase text-gray-600 dark:text-gray-400">Contraseña de Autenticación</label>
-                        <input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128"
-                            class="w-full border rounded-md p-2 text-sm bg-white border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:ring-2 focus:ring-green-500 outline-none"
-                            {% if not usuario and not es_perfil %}required{% endif %} placeholder="••••••••" />
+                        <div class="relative">
+                            <input type="password" id="usuario-password" name="password" autocomplete="new-password" minlength="12" maxlength="128"
+                                class="w-full border rounded-md p-2 pr-11 text-sm bg-white border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:ring-2 focus:ring-green-500 outline-none"
+                                {% if not usuario and not es_perfil %}required{% endif %} placeholder="••••••••" />
+                            <button type="button" data-password-toggle="usuario-password" aria-controls="usuario-password" aria-label="Mostrar contraseña" aria-pressed="false" class="hidden absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white">
+                                <i data-lucide="eye" class="w-4 h-4" aria-hidden="true"></i>
+                            </button>
+                        </div>
                         <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-1 italic">
                             {% if usuario or es_perfil %}Dejar este campo vacío si no desea modificar la contraseña actual.{% else %}Use al menos 12 caracteres, con mayúscula, minúscula, número y símbolo.{% endif %}
+                        </p>
+                    </div>
+
+                    <div class="space-y-1 md:col-span-2">
+                        <label for="usuario-password-confirm" class="block text-xs font-semibold uppercase text-gray-600 dark:text-gray-400">Confirmar contraseña</label>
+                        <div class="relative">
+                            <input type="password" id="usuario-password-confirm" name="password_confirm" autocomplete="new-password" maxlength="128"
+                                class="w-full border rounded-md p-2 pr-11 text-sm bg-white border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-white focus:ring-2 focus:ring-green-500 outline-none"
+                                {% if not usuario and not es_perfil %}required{% endif %} placeholder="Repita la contraseña" />
+                            <button type="button" data-password-toggle="usuario-password-confirm" aria-controls="usuario-password-confirm" aria-label="Mostrar confirmación de contraseña" aria-pressed="false" class="hidden absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white">
+                                <i data-lucide="eye" class="w-4 h-4" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-1 italic">
+                            {% if usuario or es_perfil %}Solo es necesaria si está cambiando la contraseña.{% else %}Ingrese nuevamente la contraseña para confirmar.{% endif %}
                         </p>
                     </div>
                 </div>
@@ -109,4 +129,47 @@
         </form>
     </div>
 </div>
+<script>
+    const passwordInput = document.getElementById('usuario-password');
+    const confirmationInput = document.getElementById('usuario-password-confirm');
+
+    function validatePasswordConfirmation() {
+        confirmationInput.required = passwordInput.required || passwordInput.value.length > 0;
+        confirmationInput.setCustomValidity(
+            confirmationInput.value && confirmationInput.value !== passwordInput.value
+                ? 'Las contraseñas no coinciden.'
+                : ''
+        );
+    }
+
+    passwordInput.addEventListener('input', validatePasswordConfirmation);
+    confirmationInput.addEventListener('input', validatePasswordConfirmation);
+    document.querySelectorAll('[data-password-toggle]').forEach(button => {
+        const password = document.getElementById(button.dataset.passwordToggle);
+        const syncVisibilityToggle = () => {
+            button.classList.toggle('hidden', !password.value);
+            if (!password.value && password.type === 'text') {
+                password.type = 'password';
+                button.setAttribute('aria-pressed', 'false');
+                button.setAttribute('aria-label', 'Mostrar contraseña');
+                button.innerHTML = '<i data-lucide="eye" class="w-4 h-4" aria-hidden="true"></i>';
+                if (window.lucide) lucide.createIcons();
+            }
+        };
+        password.addEventListener('input', syncVisibilityToggle);
+        syncVisibilityToggle();
+        button.addEventListener('click', () => {
+            const showing = password.type === 'password';
+            password.type = showing ? 'text' : 'password';
+            button.setAttribute('aria-pressed', String(showing));
+            button.setAttribute(
+                'aria-label',
+                showing ? 'Ocultar contraseña' : 'Mostrar contraseña'
+            );
+            button.innerHTML = `<i data-lucide="${showing ? 'eye-off' : 'eye'}" class="w-4 h-4" aria-hidden="true"></i>`;
+            if (window.lucide) lucide.createIcons();
+        });
+    });
+    lucide.createIcons();
+</script>
 {% endblock %}
