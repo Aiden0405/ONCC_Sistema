@@ -397,7 +397,31 @@ def rol_gestionar_permisos(rol_id):
             permisos_en_modulos.add(permiso.id_modulo)
 
     matriz = []
+    acciones_formacion_sensibilizacion = []
+    grupo_formacion_agregado = False
     for modulo in modulos:
+        if modulo.clave in {'formaciones', 'sensibilizaciones'}:
+            if not grupo_formacion_agregado:
+                matriz.append((
+                    'formaciones_sensibilizaciones',
+                    {'label': 'Formaciones y sensibilizaciones'},
+                    acciones_formacion_sensibilizacion,
+                ))
+                grupo_formacion_agregado = True
+            prefijo = modulo.clave
+            acciones_formacion_sensibilizacion.extend(
+                (f'{prefijo}_{accion}', permiso)
+                for accion, permiso in sorted(
+                    acciones_por_modulo[modulo.id_modulo_sistema],
+                    key=lambda item: (
+                        item[0] != 'leer',
+                        item[0],
+                        item[1].nombre_modulo,
+                    ),
+                )
+            )
+            continue
+
         matriz.append((
             modulo.clave,
             {'label': modulo.nombre},
@@ -439,6 +463,7 @@ def rol_gestionar_permisos(rol_id):
             return render_template(
                 'roles/permisos.html', rol=rol, permisos=permisos,
                 matriz=matriz, rol_raiz=rol_raiz,
+                seleccion_actual=seleccion,
             )
         if not is_superuser_role(current_user.rol):
             if any(
@@ -464,7 +489,14 @@ def rol_gestionar_permisos(rol_id):
                         f"En el módulo '{modulo.nombre}' debe seleccionar primero 'Leer / Acceso' para asignar acciones.",
                         'error',
                     )
-                    return render_template('roles/permisos.html', rol=rol, permisos=permisos, matriz=matriz)
+                    return render_template(
+                        'roles/permisos.html',
+                        rol=rol,
+                        permisos=permisos,
+                        matriz=matriz,
+                        rol_raiz=rol_raiz,
+                        seleccion_actual=seleccion,
+                    )
         try:
             Permiso.query.filter_by(id_rol=rol.id_rol).delete()
             

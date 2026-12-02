@@ -224,24 +224,28 @@
             {% endif %}
 
             {# 🗃️ SECCIÓN PARAMETRIZACIÓN / TABLAS MAESTRAS #}
-            {% if 'ver_catalogos' in permisos_activos or 'ver_instituciones' in permisos_activos or 'ver_comunidades' in permisos_activos or 'ver_niveles' in permisos_activos or is_superuser() %}
+            {% if 'ver_catalogos' in permisos_activos or 'ver_instituciones' in permisos_activos or 'ver_comunidades' in permisos_activos or 'ver_niveles' in permisos_activos or 'ver_bitacora' in permisos_activos or is_superuser() %}
             <p
                 class="sidebar-text text-xs font-bold uppercase tracking-wider mb-2 mt-6 px-2 text-gray-400 dark:text-gray-500">
                 Parametrización</p>
 
             <!-- 🎯 Catálogos del Sistema (Comunidades, Instituciones, Niveles) -->
+            {% if 'ver_catalogos' in permisos_activos or 'ver_instituciones' in permisos_activos or 'ver_comunidades' in permisos_activos or 'ver_niveles' in permisos_activos or is_superuser() %}
             <a href="/admin/catalogos/"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['catalogos', 'parametrizacion']) }}">
                 <i data-lucide="database" class="mr-3 w-5 h-5 flex-shrink-0 text-green-600 dark:text-green-400"></i>
                 <span class="sidebar-text whitespace-nowrap">Catálogos del Sistema</span>
             </a>
+            {% endif %}
 
             <!-- 🌟 BITÁCORA DE TRANSACCIONES (Auditoría) -->
+            {% if 'ver_bitacora' in permisos_activos or is_superuser() %}
             <a href="{{ url_for('core.bitacora_index') }}"
                 class="w-full flex items-center py-2.5 text-sm font-medium rounded-lg transition-colors {{ clase_activa(['bitacora']) }}">
                 <i data-lucide="clipboard-list" class="mr-3 w-5 h-5 flex-shrink-0 text-violet-600 dark:text-violet-400"></i>
                 <span class="sidebar-text whitespace-nowrap">Bitácora del Sistema</span>
             </a>
+            {% endif %}
             {% endif %}
 
             {# SECCIÓN ADMINISTRACIÓN DEL SISTEMA #}
