@@ -28,6 +28,7 @@ from app.constants import KNOWN_PERMISSION_SLUGS, LEGACY_PERMISSION_NAMES, RBAC_
 from app.utils.authorization import (
     has_permission,
     is_superuser_role,
+    usuario_gestionable,
     verificar_permiso_dinamico,
 )
 from app.utils.validation import normalize_text
@@ -385,6 +386,18 @@ def rol_gestionar_permisos(rol_id):
     permisos_por_id = {permiso.id_modulo: permiso for permiso in permisos}
     modulos = ModuloSistema.query.order_by(ModuloSistema.nombre).all()
     relaciones_modulo_permiso = ModuloPermiso.query.all()
+    ids_modulos_mapa_funcionales = {
+        modulo.id_modulo_sistema
+        for modulo in modulos
+        if modulo.clave in {
+            'mapas_riesgo', 'mapas_climaticos', 'elementos_mapa', 'simbologia',
+        }
+    }
+    permisos_mapa_funcionales = {
+        relacion.id_modulo
+        for relacion in relaciones_modulo_permiso
+        if relacion.id_modulo_sistema in ids_modulos_mapa_funcionales
+    }
     acciones_por_modulo = {modulo.id_modulo_sistema: [] for modulo in modulos}
     permisos_en_modulos = set()
     for relacion in relaciones_modulo_permiso:
@@ -396,7 +409,41 @@ def rol_gestionar_permisos(rol_id):
             permisos_en_modulos.add(permiso.id_modulo)
 
     matriz = []
+    acciones_formacion_sensibilizacion = []
+    grupo_formacion_agregado = False
     for modulo in modulos:
+        if (
+            (modulo.clave == 'mapas' or modulo.nombre.strip().lower() == 'mapas')
+            and not any(
+                permiso.nombre_modulo not in LEGACY_PERMISSION_NAMES
+                and permiso.id_modulo not in permisos_mapa_funcionales
+                for _, permiso in acciones_por_modulo[modulo.id_modulo_sistema]
+            )
+        ):
+            continue
+
+        if modulo.clave in {'formaciones', 'sensibilizaciones'}:
+            if not grupo_formacion_agregado:
+                matriz.append((
+                    'formaciones_sensibilizaciones',
+                    {'label': 'Formaciones y sensibilizaciones'},
+                    acciones_formacion_sensibilizacion,
+                ))
+                grupo_formacion_agregado = True
+            prefijo = modulo.clave
+            acciones_formacion_sensibilizacion.extend(
+                (f'{prefijo}_{accion}', permiso)
+                for accion, permiso in sorted(
+                    acciones_por_modulo[modulo.id_modulo_sistema],
+                    key=lambda item: (
+                        item[0] != 'leer',
+                        item[0],
+                        item[1].nombre_modulo,
+                    ),
+                )
+            )
+            continue
+
         matriz.append((
             modulo.clave,
             {'label': modulo.nombre},
@@ -438,6 +485,7 @@ def rol_gestionar_permisos(rol_id):
             return render_template(
                 'roles/permisos.html', rol=rol, permisos=permisos,
                 matriz=matriz, rol_raiz=rol_raiz,
+                seleccion_actual=seleccion,
             )
         if not is_superuser_role(current_user.rol):
             if any(
@@ -463,7 +511,14 @@ def rol_gestionar_permisos(rol_id):
                         f"En el módulo '{modulo.nombre}' debe seleccionar primero 'Leer / Acceso' para asignar acciones.",
                         'error',
                     )
-                    return render_template('roles/permisos.html', rol=rol, permisos=permisos, matriz=matriz)
+                    return render_template(
+                        'roles/permisos.html',
+                        rol=rol,
+                        permisos=permisos,
+                        matriz=matriz,
+                        rol_raiz=rol_raiz,
+                        seleccion_actual=seleccion,
+                    )
         try:
             Permiso.query.filter_by(id_rol=rol.id_rol).delete()
             
@@ -499,6 +554,8 @@ def usuario_permiso_excepcion(usuario_id):
     if is_superuser_role(usuario.rol):
         flash('El superusuario tiene acceso total permanente y no admite permisos individuales.', 'error')
         return redirect(url_for('usuario.index'))
+    if not usuario_gestionable(usuario):
+        abort(403)
 
     permiso_id = request.form.get('permiso_id', type=int)
     efecto = request.form.get('efecto')

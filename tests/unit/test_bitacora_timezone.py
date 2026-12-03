@@ -1,6 +1,10 @@
 from datetime import datetime
 
+import pytest
+
 from app import create_app
+
+pytestmark = pytest.mark.unit
 
 
 def test_bitacora_displays_naive_utc_timestamps_in_caracas_time():

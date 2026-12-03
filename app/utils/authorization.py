@@ -42,21 +42,21 @@ PERMISSION_FALLBACKS = {
     'editar_divulgaciones': ('crear_divulgaciones',),
     'eliminar_divulgaciones': ('crear_divulgaciones',),
     'ver_mapas_riesgo': ('gestionar_geomatica', 'ver_mapas'),
-    'registrar_mapas_riesgo': ('gestionar_geomatica',),
-    'editar_mapas_riesgo': ('gestionar_geomatica',),
-    'eliminar_mapas_riesgo': ('gestionar_geomatica',),
+    'registrar_mapas_riesgo': (),
+    'editar_mapas_riesgo': (),
+    'eliminar_mapas_riesgo': (),
     'ver_elementos_mapa': ('gestionar_geomatica',),
-    'registrar_elementos_mapa': ('gestionar_geomatica',),
-    'editar_elementos_mapa': ('gestionar_geomatica',),
-    'eliminar_elementos_mapa': ('gestionar_geomatica',),
+    'registrar_elementos_mapa': (),
+    'editar_elementos_mapa': (),
+    'eliminar_elementos_mapa': (),
     'ver_simbologia': ('gestionar_geomatica',),
-    'registrar_simbologia': ('gestionar_geomatica',),
-    'editar_simbologia': ('gestionar_geomatica',),
-    'eliminar_simbologia': ('gestionar_geomatica',),
+    'registrar_simbologia': (),
+    'editar_simbologia': (),
+    'eliminar_simbologia': (),
     'ver_mapas_climaticos': ('gestionar_geomatica', 'ver_mapas'),
-    'registrar_mapas_climaticos': ('gestionar_geomatica',),
-    'editar_mapas_climaticos': ('gestionar_geomatica',),
-    'eliminar_mapas_climaticos': ('gestionar_geomatica',),
+    'registrar_mapas_climaticos': (),
+    'editar_mapas_climaticos': (),
+    'eliminar_mapas_climaticos': (),
     'ver_inventario': ('gestionar_inventario',),
     'registrar_inventario': ('gestionar_inventario',),
     'editar_inventario': ('gestionar_inventario',),
@@ -115,6 +115,30 @@ def has_full_access_role(role_name):
 
 def is_superuser():
     return has_full_access_role(getattr(current_user, 'rol', ''))
+
+
+def _expand_permission_names(permission_names):
+    expanded = set(permission_names)
+    for permission_name, fallbacks in PERMISSION_FALLBACKS.items():
+        if expanded.intersection(fallbacks):
+            expanded.add(permission_name)
+    return expanded
+
+
+def usuario_gestionable(usuario):
+    if is_superuser():
+        return True
+    if is_superuser_role(usuario.rol):
+        return False
+
+    permisos_usuario = set(usuario.permission_names)
+    if usuario.role:
+        permisos_usuario.update(
+            permiso.nombre_modulo for permiso in usuario.role.permissions
+        )
+    return _expand_permission_names(permisos_usuario).issubset(
+        _expand_permission_names(current_permission_names())
+    )
 
 
 def current_permission_names():

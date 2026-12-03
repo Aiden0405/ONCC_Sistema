@@ -11,9 +11,31 @@
             Centro de Ayuda
         </h1>
         <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Manual operacional, guías de módulos y documentación integral del Sistema de Gestión de la ONCC.
+            Guías de operación, respuestas a dudas frecuentes y acceso al Manual de Usuario del Sistema ONCC.
         </p>
     </div>
+
+    <section class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-xl border border-green-200 dark:border-green-900/60 bg-green-50 dark:bg-green-900/10 p-5">
+        <div class="flex items-start gap-3">
+            <i data-lucide="book-open-check" class="w-5 h-5 text-green-700 dark:text-green-400 flex-shrink-0"></i>
+            <div>
+                <h2 class="text-sm font-bold text-green-900 dark:text-green-200">Manual de Usuario del Sistema ONCC</h2>
+                <p class="text-xs text-green-800 dark:text-green-300 mt-1">Guía operacional para el personal técnico, con instrucciones sobre actividades, formaciones, mapas, catálogos y permisos.</p>
+            </div>
+        </div>
+        <div class="flex flex-wrap gap-2 sm:flex-shrink-0">
+            <a href="{{ url_for('static', filename='docs/Manual_de_Usuario_ONCC_Sistema.pdf') }}" target="_blank" rel="noopener"
+                class="inline-flex items-center gap-2 rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white hover:bg-green-800">
+                <i data-lucide="external-link" class="w-4 h-4"></i>
+                Abrir manual
+            </a>
+            <a href="{{ url_for('static', filename='docs/Manual_de_Usuario_ONCC_Sistema.pdf') }}" download
+                class="inline-flex items-center gap-2 rounded-lg border border-green-700 px-3 py-2 text-xs font-semibold text-green-800 hover:bg-green-100 dark:text-green-300 dark:hover:bg-green-900/30">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                Descargar PDF
+            </a>
+        </div>
+    </section>
 
     <!-- Bloques Informativos de Perfiles -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -185,7 +207,17 @@
                     <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 transition-transform duration-200"></i>
                 </button>
                 <div class="faq-content hidden mt-2 text-xs text-slate-500 dark:text-slate-400 leading-relaxed space-y-1">
-                    <p>El sistema utiliza un Control de Accesso Basado en Roles (RBAC). Los privilegios son capacidades atómicas vinculadas a los perfiles institucionales. Desde la sección de Roles y Permisos, el operador autorizado puede habilitar o restringir el acceso a cada módulo del sistema en tiempo real.</p>
+                    <p>El usuario hereda los permisos asignados a su rol, por lo que no es necesario asignar cada permiso individualmente al crear la cuenta. En la matriz del rol, habilite primero Leer / Acceso del módulo y luego las acciones permitidas. Las excepciones individuales de Usuarios se gestionan por separado y pueden concederse o revocarse sin cambiar los permisos del rol.</p>
+                </div>
+            </div>
+
+            <div class="faq-item py-3.5 transition-all duration-200">
+                <button type="button" class="faq-btn w-full flex items-center justify-between text-left font-semibold text-sm text-slate-800 dark:text-slate-200 outline-none">
+                    <span>¿Cómo puedo ver o confirmar una contraseña?</span>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 transition-transform duration-200"></i>
+                </button>
+                <div class="faq-content hidden mt-2 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    <p>En el inicio de sesión, escriba la contraseña para mostrar el botón del ojo y alternar su visibilidad. Al crear un usuario, debe repetir la contraseña en el campo de confirmación. Al modificar un usuario o su perfil, deje ambos campos de contraseña vacíos para conservar la clave actual; si desea cambiarla, complete y confirme la nueva contraseña.</p>
                 </div>
             </div>
 
@@ -245,7 +277,7 @@
                     <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400 transition-transform duration-200"></i>
                 </button>
                 <div class="faq-content hidden mt-2 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    <p>El módulo de formaciones permite llevar el control de los talleres impartidos a las comunidades e instituciones educativas, registrando el tema formativo, el técnico a cargo y la vinculación con las tablas maestras de ubicación.</p>
+                    <p>Desde Formaciones, seleccione la actividad registrada de origen. El sistema completa los datos vinculados, como el tipo de registro, técnico o facilitador y tema; luego indique el destino y los datos de participación. También puede generar reportes estadísticos en PDF.</p>
                 </div>
             </div>
 

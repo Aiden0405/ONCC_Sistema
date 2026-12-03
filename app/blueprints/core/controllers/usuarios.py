@@ -6,7 +6,7 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 
-from flask import flash, redirect, render_template, request, url_for, abort, Response
+from flask import current_app, flash, redirect, render_template, request, url_for, abort, Response
 from flask_login import current_user, login_required
 
 from app import db
@@ -24,6 +24,7 @@ from app.utils.authorization import (
     has_permission,
     is_superuser,
     is_superuser_role,
+    usuario_gestionable,
     verificar_permiso_dinamico,
 )
 from app.utils.validation import parse_positive_int, validate_email, validate_password, validate_person_text
@@ -58,17 +59,15 @@ def _roles_asignables():
 
 
 def _usuario_gestionable(usuario):
-    if is_superuser():
-        return True
-    if is_superuser_role(usuario.rol):
-        return False
-    permisos_operador = _expandir_permisos(current_permission_names())
-    permisos_usuario = _expandir_permisos(usuario.permission_names)
-    if usuario.role:
-        permisos_usuario.update(
-            _expandir_permisos(_permisos_del_rol(usuario.role))
-        )
-    return permisos_usuario.issubset(permisos_operador)
+    return usuario_gestionable(usuario)
+
+
+def _normalizar_estatus_usuario(estatus, *, predeterminado=None):
+    if estatus is None and predeterminado is not None:
+        return predeterminado
+    if estatus not in {'0', '1'}:
+        raise ValueError('Seleccione un estado de cuenta válido.')
+    return estatus == '1'
 
 
 @core_bp.route('/admin/usuarios/')
@@ -219,6 +218,10 @@ def usuario_nuevo():
             flash('Nombre, correo, rol y contraseña son obligatorios.', 'error')
             roles = _roles_asignables()
             return render_template('usuarios/formulario.html', roles=roles)
+        if password != (request.form.get('password_confirm') or ''):
+            flash('Las contraseñas no coinciden.', 'error')
+            roles = _roles_asignables()
+            return render_template('usuarios/formulario.html', roles=roles)
             
         try:
             nombre = validate_person_text(nombre, field='El nombre')
@@ -227,6 +230,10 @@ def usuario_nuevo():
                 
             validate_password(password)
             rol_destino = parse_positive_int(id_rol_form, field='El rol')
+            bool_estatus = _normalizar_estatus_usuario(
+                estatus_form,
+                predeterminado=True,
+            )
         except ValueError as error:
             flash(str(error), 'error')
             roles = _roles_asignables()
@@ -238,13 +245,13 @@ def usuario_nuevo():
             roles = _roles_asignables()
             return render_template('usuarios/formulario.html', roles=roles)
 
-        existe = Usuario.query.filter_by(correo=correo).first()
+        existe = Usuario.query.filter(
+            db.func.lower(Usuario.correo) == correo
+        ).first()
         if existe:
             flash('Ya existe un usuario con ese correo.', 'error')
             roles = _roles_asignables()
             return render_template('usuarios/formulario.html', roles=roles)
-
-        bool_estatus = (estatus_form == '1') if estatus_form is not None else True
 
         nuevo_usuario = Usuario(
             nombre_usuario=nombre,
@@ -297,6 +304,11 @@ def usuario_editar(usuario_id):
         estado_anterior = usuario.estatus
         nombre_anterior = usuario.nombre_usuario
         credencial_actualizada = False
+        nueva_pass = request.form.get('password') or ''
+        confirmacion_pass = request.form.get('password_confirm') or ''
+        if (nueva_pass or confirmacion_pass) and nueva_pass != confirmacion_pass:
+            flash('Las contraseñas no coinciden.', 'error')
+            return redirect(url_for('core.usuario_editar', usuario_id=usuario.id_usuario))
         nombre = (request.form.get('nombre_usuario') or '').strip()
         id_rol_form = request.form.get('id_rol')
         estatus_form = request.form.get('estatus')
@@ -314,7 +326,11 @@ def usuario_editar(usuario_id):
             usuario.id_rol = rol_objetivo.id_rol
 
         if estatus_form is not None and usuario.id_usuario != current_user.id_usuario:
-            usuario.estatus = (estatus_form == '1')
+            try:
+                usuario.estatus = _normalizar_estatus_usuario(estatus_form)
+            except ValueError as error:
+                flash(str(error), 'error')
+                return redirect(url_for('core.usuario_index'))
 
         if nombre:
             try:
@@ -323,7 +339,6 @@ def usuario_editar(usuario_id):
                 flash(str(error), 'error')
                 return redirect(url_for('core.usuario_index'))
 
-        nueva_pass = request.form.get('password') or ''
         if nueva_pass:
             try:
                 validate_password(nueva_pass)
@@ -403,6 +418,12 @@ def usuario_eliminar(usuario_id):
 def usuario_perfil():
     usuario = Usuario.query.get_or_404(current_user.id_usuario)
     if request.method == 'POST':
+        nueva_pass = request.form.get('password') or ''
+        confirmacion_pass = request.form.get('password_confirm') or ''
+        if (nueva_pass or confirmacion_pass) and nueva_pass != confirmacion_pass:
+            flash('Las contraseñas no coinciden.', 'error')
+            return redirect(url_for('core.usuario_perfil'))
+
         nombre_anterior = usuario.nombre_usuario
         nombre = (request.form.get('nombre_usuario') or usuario.nombre_usuario).strip()
         try:
@@ -411,7 +432,6 @@ def usuario_perfil():
             flash(str(error), 'error')
             return redirect(url_for('core.usuario_index'))
 
-        nueva_pass = request.form.get('password') or ''
         credencial_actualizada = bool(nueva_pass)
         if nueva_pass:
             try:
@@ -457,9 +477,10 @@ def marcar_notificaciones_leidas():
         db.session.commit()
         return {'status': 'success', 'message': 'Estatus de lectura sincronizado con éxito.'}, 200
 
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        return {'status': 'error', 'message': str(e)}, 500
+        current_app.logger.exception('No se pudieron marcar las notificaciones como leídas.')
+        return {'status': 'error', 'message': 'No se pudieron actualizar las notificaciones.'}, 500
 
 
 @core_bp.route('/admin/notificaciones/historial')

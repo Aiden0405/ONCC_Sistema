@@ -1,6 +1,7 @@
 import os
 from io import BytesIO
 
+import pytest
 from PIL import Image
 from werkzeug.datastructures import FileStorage
 
@@ -11,6 +12,8 @@ from app.blueprints.mapas.controllers.riesgo import (
     _resolver_archivo_mapa,
     _validar_archivo_mapa,
 )
+
+pytestmark = [pytest.mark.unit, pytest.mark.security]
 
 
 def _png_bytes():

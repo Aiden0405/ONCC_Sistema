@@ -1,6 +1,10 @@
 from app import create_app, db
 from app.services.bitacora_service import BitacoraService
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def test_registrar_agrega_bitacora_sin_confirmar_transaccion(monkeypatch):
     app = create_app()

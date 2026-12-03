@@ -1,4 +1,8 @@
 {% extends 'base.html' %}
+{% set puede_registrar_mapas_riesgo = has_permission('registrar_mapas_riesgo') or is_superuser() %}
+{% set puede_editar_mapas_riesgo = has_permission('editar_mapas_riesgo') or is_superuser() %}
+{% set puede_eliminar_mapas_riesgo = has_permission('eliminar_mapas_riesgo') or is_superuser() %}
+{% set puede_ver_elementos_mapa = has_permission('ver_elementos_mapa') or is_superuser() %}
 {% block title %}Mapas de Riesgo - Administrar{% endblock %}
 
 {% block content %}
@@ -9,7 +13,7 @@
             <p class="text-sm dark:text-gray-400 text-gray-500">Gestione, filtre y actualice las capas geográficas de riesgo registradas en el sistema.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            {% if current_user.id_rol|int in (1, 2) or current_user.has_permission('reportes_mapas_riesgo') or current_user.rol == config.SUPER_ROLE_NAME %}
+            {% if has_permission('reportes_mapas_riesgo') or is_superuser() %}
             <button type="button" onclick="descargarReporteRiesgo('pdf')" class="inline-flex items-center justify-center px-3 py-2 bg-red-50 text-red-700 border border-red-200 rounded-md hover:bg-red-100 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800 text-sm font-medium transition-colors">
                 <i data-lucide="file-text" class="mr-1.5 w-4 h-4"></i> Reporte PDF
             </button>
@@ -17,10 +21,12 @@
                 <i data-lucide="download" class="mr-1.5 w-4 h-4"></i> CSV
             </button>
             {% endif %}
-            <a href="{{ url_for('geomatica.carga_ssbc') }}" class="inline-flex items-center justify-center px-4 py-2 bg-green-600 text-white rounded-md shadow-sm hover:bg-green-700 transition-colors text-sm font-medium">
+            {% if puede_registrar_mapas_riesgo %}
+        <a href="{{ url_for('geomatica.carga_ssbc') }}" class="inline-flex items-center justify-center px-4 py-2 bg-green-600 text-white rounded-md shadow-sm hover:bg-green-700 transition-colors text-sm font-medium">
                 <i data-lucide="map" class="w-4 h-4 mr-2"></i>Crear Mapa
             </a>
         </div>
+        {% endif %}
     </div>
     
     <div class="max-w-64rem mx-auto bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-6">
@@ -101,6 +107,9 @@
     let columnaOrden = 'fecha_creacion';
     let ordenAscendente = false; 
     const csrfToken = "{{ csrf_token() }}";
+    const puedeEditarMapaRiesgo = {{ puede_editar_mapas_riesgo|tojson }};
+    const puedeEliminarMapaRiesgo = {{ puede_eliminar_mapas_riesgo|tojson }};
+    const puedeVerElementosMapa = {{ puede_ver_elementos_mapa|tojson }};
 
     const escapeHTML = str => {
         if (!str) return '';

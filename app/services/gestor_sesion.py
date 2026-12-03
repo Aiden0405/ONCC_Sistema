@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from datetime import datetime
 
@@ -28,8 +29,13 @@ class GestorSesion:
             return None
 
         PasswordReset.query.filter_by(user_id=u.id, usado=False).delete()
-        token = secrets.token_urlsafe(24)
-        pr = PasswordReset(user_id=u.id, token=token, creado_en=datetime.utcnow())
+        token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
+        pr = PasswordReset(
+            user_id=u.id,
+            token=token_hash,
+            creado_en=datetime.utcnow(),
+        )
         db.session.add(pr)
         BitacoraService.registrar(
             'Usuarios', u.id_usuario, 'SolicitarRestablecimiento', 'Pendiente',
@@ -44,7 +50,11 @@ class GestorSesion:
             validate_password(nueva_password)
         except ValueError:
             return False
-        pr = PasswordReset.query.filter_by(token=token).first()
+        if not isinstance(token, str) or not token:
+            return False
+
+        token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
+        pr = PasswordReset.query.filter_by(token=token_hash).first()
         if not pr or not pr.is_valid():
             return False
 

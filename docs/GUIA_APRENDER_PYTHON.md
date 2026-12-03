@@ -25,7 +25,7 @@ Esta guía recorre los conceptos de Python usando el código real del proyecto c
 | 15 | Flask-WTF Forms + Validadores | Formularios | `app/blueprints/core/forms.py` |
 | 16 | Relación Many-to-Many | ORM | `app/models/role.py` |
 | 17 | Subida de archivos | I/O | `app/blueprints/monitoreo/controllers/actividades.py` |
-| 18 | Pytest Fixtures | Testing | `tests/test_auth_integration.py` |
+| 18 | Pytest Fixtures | Testing | `tests/integration/test_auth_integration.py` |
 | 19 | `__repr__` y `super().__init__()` | Dunder methods | `app/models/role.py` |
 | 20 | `Counter` de Collections | Estructuras de datos | `app/__init__.py` |
 
@@ -205,7 +205,7 @@ def do_seed():
         director_role = Role.query.filter_by(nombre=super_role_name).first()
         # ...
 
-# tests/test_auth_integration.py:16-19
+# Fixture de `tests/integration/test_auth_integration.py`
 with app.app_context():
     db.create_all()
     yield app
@@ -523,7 +523,7 @@ def _guardar_archivo(archivo, carpeta):
 ### Código en el proyecto
 
 ```python
-# tests/test_auth_integration.py:8-27
+# Fixture de `tests/integration/test_auth_integration.py`
 @pytest.fixture
 def app():
     app = create_app()
@@ -624,6 +624,6 @@ Usuario ve el dashboard con datos de la BD
 1. **Crea un nuevo modelo**: añade una clase en `app/models/` y genera migración
 2. **Crea un nuevo blueprint**: replica la estructura de `app/blueprints/core/`
 3. **Agrega un endpoint**: añade una ruta nueva en un controlador existente
-4. **Escribe un test**: copia el patrón de `tests/test_auth_integration.py`
+4. **Escribe un test**: copia el patrón de `tests/integration/test_auth_integration.py`
 5. **Crea un comando CLI**: agrega un `@app.cli.command` en `app/cli.py`
 6. **Agrega un decorador**: haz un decorador que registre el tiempo de ejecución de cada ruta

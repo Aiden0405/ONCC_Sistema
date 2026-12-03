@@ -68,6 +68,10 @@ cualquier otro entorno las cookies de sesión y remember-me siempre requieren HT
 En producción también se deben configurar `RECAPTCHA_SITE_KEY` y
 `RECAPTCHA_SECRET_KEY` con claves reCAPTCHA propias; el sistema no acepta las claves de
 prueba como fallback fuera de desarrollo y pruebas.
+Configura `PUBLIC_BASE_URL` con la URL HTTPS canónica del sitio (por ejemplo,
+`https://oncc.ejemplo.gob.ve`) para que los enlaces de recuperación no dependan del
+encabezado Host recibido en la solicitud. La recuperación de contraseña en producción
+no enviará enlaces si falta esa variable.
 La bitácora guarda las horas en UTC y las muestra en la zona definida por `APP_TIMEZONE`,
 que por defecto es `America/Caracas`.
 
@@ -178,42 +182,43 @@ registros requieren una base de datos configurada para pruebas.
 Detecta errores de sintaxis e importación básica antes de ejecutar la suite:
 
 ```powershell
-python -m compileall -q app tests
+python -m compileall -q app migrations tests
+python -m pytest --collect-only -q
 ```
 
-### 2. Pruebas unitarias
+### 2. Pruebas unitarias y de componentes
 
-Prueban funciones o reglas pequeñas aisladas, por ejemplo validadores y utilidades:
+Prueban reglas y componentes aislados; varios controladores usan dependencias simuladas:
 
 ```powershell
-python -m pytest tests\test_input_validation.py -v
-python -m pytest tests\test_bitacora_service.py tests\test_bitacora_timezone.py -v
+python -m pytest tests -m "unit and not integration" -v
 ```
-
-Para otro proyecto, reemplaza las rutas por los archivos de pruebas unitarias que tenga.
 
 ### 3. Pruebas de integración
 
-Comprueban que varias partes trabajen juntas, por ejemplo Flask, autenticación, modelos y
-base de datos:
+Primero ejecuta la integración de migración, que usa SQLite temporal:
 
 ```powershell
-python -m pytest tests\test_auth_integration.py tests\test_dashboard_routes.py -v
+python -m pytest tests -m "integration and not database" -v
 ```
 
-Si fallan por conexión o datos inexistentes, verifica primero la configuración de la base de
-pruebas; no apuntes la suite a una base de producción.
+`tests\integration\test_auth_integration.py` crea y confirma un usuario en la base configurada. Está
+marcada `database` y solo debe ejecutarse tras aislar una base desechable y preparada:
+
+```powershell
+python -m pytest tests\integration\test_auth_integration.py -m database -v
+```
 
 ### 4. Pruebas de backend y rutas HTTP
 
-En Flask, `app.test_client()` permite probar rutas sin abrir un navegador. Este proyecto
-tiene casos para autenticación, CSRF, permisos y validación de endpoints:
+Los tests de seguridad ejercitan reglas de autenticación, CSRF y permisos. Muchos aíslan
+dependencias; no equivalen a una batería completa contra una API desplegada:
 
 ```powershell
-python -m pytest tests\test_login_anti_enumeration.py tests\test_login_security.py tests\test_csrf_logout.py tests\test_rbac_protection.py -v
+python -m pytest tests -m security -v
 ```
 
-Para comprobar manualmente una aplicación local que ya esté corriendo:
+Para comprobar endpoints de una aplicación local que ya esté corriendo:
 
 ```powershell
 curl.exe -i http://127.0.0.1:5000/
@@ -226,13 +231,13 @@ validación de entradas y autorización de cada endpoint.
 
 ### 5. Pruebas de humo
 
-Verifican rápidamente que la aplicación arranque y que sus rutas esenciales respondan:
+Verifican rápidamente las rutas esenciales y el control básico de CSRF:
 
 ```powershell
-python -c "from app import create_app; app = create_app(); print('Aplicación creada:', app.name)"
+python -m pytest tests -m smoke -v
 ```
 
-En otra terminal, inicia el servidor:
+Como verificación manual adicional, inicia el servidor:
 
 ```powershell
 python run.py
@@ -260,13 +265,13 @@ Playwright. Revisa las instrucciones propias del proyecto antes de instalar depe
 
 ### 7. Pruebas de rendimiento
 
-El repositorio contiene `locustfile.py`, pero Locust no está listado en `requirements.txt`.
+El repositorio contiene `tests\performance\locustfile.py`, pero Locust no está listado en `requirements.txt`.
 Instálalo solo en el entorno de desarrollo/pruebas si vas a ejecutar esta prueba. Primero
 inicia la aplicación con `python run.py`; luego, en otra terminal:
 
 ```powershell
 python -m pip install locust
-python -m locust -f locustfile.py --host http://127.0.0.1:5000 --headless -u 10 -r 2 -t 1m
+python -m locust -f tests\performance\locustfile.py --host http://127.0.0.1:5000 --headless -u 10 -r 2 -t 1m
 ```
 
 Esto simula una carga pequeña durante un minuto contra la página pública. Aumenta usuarios
@@ -281,16 +286,17 @@ y se registra el resultado. Para este proyecto, revisa el
 cada caso con datos de prueba, resultado esperado/obtenido, estado y evidencia. Si los casos
 están automatizados con Pytest o Playwright, ejecútalos además de la validación manual.
 
-### 9. Suite completa antes de entregar
+### 9. Regresión final antes de entregar
 
-Cuando las pruebas anteriores estén listas, ejecuta toda la regresión:
+Para CI o una ejecución local sin base dedicada, corre todos los tests que no escriben en la
+base configurada:
 
 ```powershell
-python -m pytest tests\ -v
+python -m pytest tests -m "not database" -q
 ```
 
-También puedes usar `-q` para una salida breve. Si falla, revisa el primer error completo,
-corrige o documenta la causa y vuelve a ejecutar antes de dar el trabajo por terminado.
+La suite completa sin filtro incluye la integración de login con escritura a BD; ejecútala
+solo con una base exclusiva de pruebas, nunca contra una base real o compartida.
 
 ---
 

@@ -29,18 +29,6 @@ def create_app(config_class=Config):
     from app.utils.timezone import format_datetime_local
     app.jinja_env.filters['local_datetime'] = format_datetime_local
 
-    # 🌟 CONFIGURACIÓN CON MAILTRAP PARA DESARROLLO (SIN BLOQUEOS)
-    app.config['MAIL_SERVER'] = 'sandbox.smtp.mailtrap.io'
-    app.config['MAIL_PORT'] = 2525
-    app.config['MAIL_USE_TLS'] = True
-    app.config['MAIL_USE_SSL'] = False
-    
-    # Credenciales del Inbox de prueba. Se pueden sobrescribir mediante .env.
-    app.config['MAIL_USERNAME'] = os.environ.get('MAIL_USERNAME', 'e4f11f28a9ae86')
-    app.config['MAIL_PASSWORD'] = os.environ.get('MAIL_PASSWORD', '7b85444a15b2a5')
-    
-    app.config['MAIL_DEFAULT_SENDER'] = ('ONCC Sistema', 'soporte@oncc.gob.ve')
-
     # Conectar BD, Login y el servicio de correos a la app
     db.init_app(app)
     migrate.init_app(app, db)
@@ -63,7 +51,11 @@ def create_app(config_class=Config):
 
     @login_manager.user_loader
     def load_user(user_id):
-        return Usuario.query.get(int(user_id))
+        try:
+            usuario = Usuario.query.get(int(user_id))
+            return usuario if usuario and usuario.estatus else None
+        except (TypeError, ValueError):
+            return None
 
     # ==============================================================
     # REGISTRO DE CONTROLADORES (Blueprints)

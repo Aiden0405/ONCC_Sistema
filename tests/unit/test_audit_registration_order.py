@@ -1,6 +1,10 @@
 from app import create_app, db
 from app.blueprints.comunitario.controllers import formaciones
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class AuthenticatedUser:
     is_authenticated = True

@@ -1,7 +1,6 @@
 # Estructura del proyecto ONCC
 
-Este documento toma como fuente de verdad el export SQL del ERD entregado para revisión, que ahora vive en [database/sql.sql](database/sql.sql).
-El archivo [archive/20260607/oncc_schema.sql](archive/20260607/oncc_schema.sql) conserva la versión histórica del esquema para referencia, pero ya no forma parte de la base activa.
+Los cambios de esquema de la aplicación se gestionan mediante las migraciones versionadas de `migrations/versions/`. El archivo [archive/20260607/oncc_schema.sql](../archive/20260607/oncc_schema.sql) es una copia histórica, no una fuente activa. La carpeta `database/` contiene un respaldo; no lo uses como script de migración.
 
 ## Vista / UI
 
@@ -19,7 +18,7 @@ La lógica de negocio vive en `app/blueprints/`, `app/models/`, `app/services/`,
 
 ### Ubicación recomendada de archivos
 
-- `database/sql.sql`: esquema activo del proyecto.
+- `migrations/versions/`: cambios de esquema versionados.
 - `app/models/`: modelos ORM alineados con el esquema activo.
 - `app/blueprints/`: rutas y controladores por dominio.
 - `app/services/`: procesos reutilizables como sesión, notificación, auditoría e inventario.
@@ -67,7 +66,6 @@ Actualmente no hay borrado automático ni una política de retención implementa
 - `app.models.actividad` -> `actividades` de compatibilidad
 - `app.models.geomatica` -> `mapas_registro` de compatibilidad
 - `app.models.inventario` -> `inventario_equipos` de compatibilidad
-- `app.models.reporte` -> `reportes_transaccionales` de compatibilidad
 - `app.models.visita_portal` -> `visitas_portal` de compatibilidad
 - `app.models.password_reset` -> `password_resets` de compatibilidad
 
@@ -77,7 +75,17 @@ Actualmente no hay borrado automático ni una política de retención implementa
 - Portal público: muestra solo publicaciones con estado `publicado`.
 - Flujo principal: borrador -> aprobado/publicado -> visible en portal.
 
-## Esquema PostgreSQL entregado
+### Reportes estadísticos
+
+Cada área presenta sus estadísticas junto a sus tareas y conserva el permiso de reporte del módulo:
+
+- Actividades: registros por tipo, mes y comunidad, con suma de población reportada.
+- Formación y sensibilización: registros por tipo, mes, destino y nivel, con suma de población reportada.
+- Divulgación: publicaciones por tipo, estado actual y mes de creación; incluye el contador mensual existente del portal.
+
+Las tres páginas aceptan período, muestran desgloses visuales y permiten descargar CSV. La población es una suma de participaciones, no un conteo de personas únicas. Las visitas del portal se registran por sesión/mes y no identifican una publicación vista ni visitantes únicos.
+
+## Esquema PostgreSQL histórico
 
 El archivo [archive/20260607/oncc_schema.sql](archive/20260607/oncc_schema.sql) queda solo como referencia histórica/legado.
 
@@ -214,16 +222,16 @@ El punto de compatibilidad más sensible sigue siendo geomática, porque el cód
 ## Base de datos
 
 El sistema ya está preparado para PostgreSQL desde `config.py`.
-Para trabajar con la base entregada, la variable `DB_ENGINE` debe apuntar a `postgresql` o definirse `DATABASE_URL` con la cadena completa.
+`config.py` construye la conexión con `DB_ENGINE`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` y `DB_NAME_SEGURIDAD`; no usa `DATABASE_URL`.
 SQLite queda solo como respaldo local para desarrollo rápido.
 
 Flujo recomendado:
 
 - instalar PostgreSQL
-- crear la base `oncc_sistema`
-- ejecutar `database/sql.sql`
-- actualizar `.env` con `DATABASE_URL` o `DB_ENGINE=postgresql`
-- correr `flask db upgrade` si las migraciones quedan alineadas
+- crear las bases de negocio y seguridad para el ambiente correspondiente
+- configurar `DB_ENGINE`, `DB_NAME`, `DB_NAME_SEGURIDAD`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` y `DB_PORT` en `.env`
+- ejecutar `flask db upgrade` para aplicar las migraciones versionadas
+- ejecutar el seed inicial si el ambiente lo requiere
 
 ## Nota práctica
 
