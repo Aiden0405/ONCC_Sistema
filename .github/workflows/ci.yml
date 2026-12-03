@@ -1,0 +1,140 @@
+name: CI - Suite de Pruebas ONCC_Sistema
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+
+env:
+  FLASK_ENV: testing
+  TESTING: "True"
+  WTF_CSRF_ENABLED: "False"
+  SECRET_KEY: "ci-secret-key-oncc-testing"
+  TZ: "America/Caracas"
+  DATABASE_URL: "postgresql://oncc_user:oncc_pass@localhost:5432/oncc_test"
+
+jobs:
+  # =========================================================================
+  # ETAPA 1: Humo, Unitarias e Integración / API
+  # =========================================================================
+  smoke-unit-integration:
+    name: 1. Humo, Unitarias e Integración
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: oncc_user
+          POSTGRES_PASSWORD: oncc_pass
+          POSTGRES_DB: oncc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependencias del proyecto
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-cov tzdata
+
+      - name: Ejecutar Pruebas de Humo (Smoke)
+        run: python -m pytest tests/smoke -v
+
+      - name: Ejecutar Pruebas Unitarias (Unit)
+        run: python -m pytest tests/unit -v
+
+      - name: Ejecutar Pruebas de Integración y API (Integration)
+        run: python -m pytest tests/integration -v --junitxml=reporte-integracion.xml
+
+      - name: Subir reporte XML de resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-pytest-core
+          path: reporte-integracion.xml
+
+  # =========================================================================
+  # ETAPA 2: Aceptación E2E e Interfaz con Playwright (Chromium)
+  # =========================================================================
+  acceptance-and-ui:
+    name: 2. Aceptación E2E e Interfaz (Playwright)
+    runs-on: ubuntu-latest
+    needs: smoke-unit-integration
+
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependencias y Chromium para Playwright
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest playwright pytest-playwright tzdata
+          python -m playwright install --with-deps chromium
+
+      - name: Ejecutar Pruebas de Aceptación E2E
+        run: python -m pytest tests/acceptance -v
+
+      - name: Ejecutar Pruebas de Interfaz UI (Playwright)
+        run: python -m pytest tests/ui/test_ui_playwright.py -v --junitxml=reporte-ui.xml
+
+      - name: Subir evidencia de pruebas UI
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-playwright-ui
+          path: reporte-ui.xml
+
+  # =========================================================================
+  # ETAPA 3: Verificación rápida de carga con Locust (RNF Rendimiento)
+  # =========================================================================
+  performance-check:
+    name: 3. Carga Concurrente (Locust Headless)
+    runs-on: ubuntu-latest
+    needs: acceptance-and-ui
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependencias y Locust
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install locust tzdata
+
+      - name: Levantar servidor Flask y ejecutar Locust (15s / 20 usuarios)
+        run: |
+          python -c "from app import create_app; app = create_app(); app.run(host='127.0.0.1', port=5000)" &
+          sleep 4
+          locust -f tests/performance/locustfile_divulgacion.py --headless -u 20 -r 5 -t 15s --host=http://127.0.0.1:5000 --exit-code-on-error 1

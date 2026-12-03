@@ -41,6 +41,7 @@ def test_cp_uni_05_04_eliminar_lectura_anomala_pluviometro(monkeypatch):
     usuario_mock.is_active = True
 
     filter_mock = MagicMock()
+    filter_mock.count.return_value = 31
     filter_mock.delete.return_value = 31
 
     query_mock = MagicMock()

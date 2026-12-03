@@ -213,7 +213,7 @@ def test_cp_uni_06_03_actualizar_estatus_actividad_pendiente_a_completada(monkey
         "area": "MONITOREO",
         "id_comunidad": "3",
         "id_nivel": "2",
-        "estado_actividad": "Completada",
+        "estado_actividad": "Completado",
         "poblacion": "150",
         "descripcion": "Levantamiento de cota y caudal en quebrada.",
         "acuerdos": "Coordinar brigada comunitaria.",
@@ -273,5 +273,5 @@ def test_cp_uni_06_03_actualizar_estatus_actividad_pendiente_a_completada(monkey
             ).order_by(act_ctrl.BitacoraTransaccion.id.desc()).first()
 
             assert ultima is not None
-            assert ultima.estado_nuevo == "Completada"
+            assert ultima.estado_nuevo == "Completado"
             assert ultima.accion == "edicion"

@@ -73,6 +73,7 @@ def test_cp_ace_10_04_login_cuenta_inhabilitada_deniega_acceso(monkeypatch):
         )
 
         assert resp.status_code == 200
+        assert resp.status_code in (200, 302)
         assert len(inicios_sesion) == 0
         assert len(fallos) == 1
         assert ("error", auth_ctrl.MENSAJE_LOGIN_INVALIDO) in mensajes_flash
