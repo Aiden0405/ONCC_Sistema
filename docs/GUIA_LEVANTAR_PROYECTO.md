@@ -44,8 +44,7 @@ pip install -r requirements.txt
 Crear archivo `.env` (basado en `.env.example`):
 
 ```env
-SECRET_KEY=una-clave-segura-aleatoria
-
+APP_ENV=development
 DB_ENGINE=postgresql
 DB_HOST=localhost
 DB_PORT=5432
@@ -53,6 +52,32 @@ DB_NAME=oncc_sistema
 DB_USER=postgres
 DB_PASSWORD=tu_contraseña_postgres
 ```
+
+Genera una clave aleatoria con:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+En producción, configura `APP_ENV=production` y guarda el resultado como `SECRET_KEY`
+en el gestor de secretos o en las variables protegidas del despliegue; no lo copies al
+repositorio. El arranque falla si falta la clave o tiene menos de 32 caracteres. En
+desarrollo y pruebas, el sistema puede generar una clave temporal si no se configura.
+`COOKIE_SECURE=false` solo se permite para desarrollo o pruebas locales sobre HTTP; en
+cualquier otro entorno las cookies de sesión y remember-me siempre requieren HTTPS.
+En producción también se deben configurar `RECAPTCHA_SITE_KEY` y
+`RECAPTCHA_SECRET_KEY` con claves reCAPTCHA propias; el sistema no acepta las claves de
+prueba como fallback fuera de desarrollo y pruebas.
+Configura `PUBLIC_BASE_URL` con la URL HTTPS canónica del sitio (por ejemplo,
+`https://oncc.ejemplo.gob.ve`) para que los enlaces de recuperación no dependan del
+encabezado Host recibido en la solicitud. La recuperación de contraseña en producción
+no enviará enlaces si falta esa variable.
+La bitácora guarda las horas en UTC y las muestra en la zona definida por `APP_TIMEZONE`,
+que por defecto es `America/Caracas`.
+
+El login limita a 5 fallos por combinación de IP/correo y 20 fallos por IP durante 15
+minutos. Los contadores se guardan en la base de seguridad compartida para que se apliquen
+entre workers, y la bitácora almacena huellas HMAC en vez del correo o la IP en claro.
 
 Opcional: predefinir credenciales del admin inicial:
 
@@ -74,23 +99,30 @@ CREATE DATABASE oncc_sistema;
 
 ---
 
-## 7. Inicializar migraciones y crear tablas
+## 7. Aplicar el esquema versionado
+
+Las migraciones de Alembic ya están incluidas en el repositorio. Después de crear la base
+de datos, aplica las migraciones existentes. No ejecutes `db init` ni generes migraciones
+durante el despliegue. Los cambios de esquema deben generar y revisar una nueva migración
+en desarrollo, subirla al repositorio y luego aplicar `db upgrade` en el entorno destino.
 
 ```bash
-flask db init
-flask db migrate -m "Primera migracion"
-flask db upgrade
+flask --app run.py db upgrade
 ```
+
+La revisión del catálogo de módulos también crea sus tablas en la base de seguridad
+(`SQLALCHEMY_BINDS['seguridad']`); asegúrate de que esa conexión esté configurada.
 
 ---
 
 ## 8. Poblar datos iniciales (seed)
 
 ```bash
-flask seed
+flask --app run.py seed
 ```
 
-Esto crea los roles (Director Regional, Administrador, Técnico), permisos y el usuario administrador.
+Esto crea los roles (Director Regional, Administrador, Técnico), permisos, módulos
+funcionales y sus vínculos iniciales, además del usuario administrador.
 
 ---
 
@@ -130,11 +162,141 @@ El servidor se levanta en `http://127.0.0.1:5000`.
 
 ---
 
-## 12. Ejecutar pruebas
+## 12. Orden recomendado para probar el proyecto (Python)
 
-```bash
-pytest tests/
+Ejecuta las pruebas de menor costo a mayor costo. En Windows PowerShell, activa primero el
+entorno virtual y confirma que estás usando el Python del proyecto:
+
+```powershell
+.\venv\Scripts\Activate.ps1
+python --version
+python -m pip install -r requirements.txt
 ```
+
+No ejecutes pruebas de escritura, rendimiento o aceptación contra producción. Usa una base
+local/de pruebas con datos no sensibles. Las pruebas de integración que crean usuarios o
+registros requieren una base de datos configurada para pruebas.
+
+### 1. Comprobar sintaxis
+
+Detecta errores de sintaxis e importación básica antes de ejecutar la suite:
+
+```powershell
+python -m compileall -q app migrations tests
+python -m pytest --collect-only -q
+```
+
+### 2. Pruebas unitarias y de componentes
+
+Prueban reglas y componentes aislados; varios controladores usan dependencias simuladas:
+
+```powershell
+python -m pytest tests -m "unit and not integration" -v
+```
+
+### 3. Pruebas de integración
+
+Primero ejecuta la integración de migración, que usa SQLite temporal:
+
+```powershell
+python -m pytest tests -m "integration and not database" -v
+```
+
+`tests\integration\test_auth_integration.py` crea y confirma un usuario en la base configurada. Está
+marcada `database` y solo debe ejecutarse tras aislar una base desechable y preparada:
+
+```powershell
+python -m pytest tests\integration\test_auth_integration.py -m database -v
+```
+
+### 4. Pruebas de backend y rutas HTTP
+
+Los tests de seguridad ejercitan reglas de autenticación, CSRF y permisos. Muchos aíslan
+dependencias; no equivalen a una batería completa contra una API desplegada:
+
+```powershell
+python -m pytest tests -m security -v
+```
+
+Para comprobar endpoints de una aplicación local que ya esté corriendo:
+
+```powershell
+curl.exe -i http://127.0.0.1:5000/
+curl.exe -i http://127.0.0.1:5000/auth/login
+```
+
+Una ruta protegida puede responder con una redirección al login si no hay sesión; eso es
+esperado. Si el proyecto expone una API REST, prueba también respuestas, códigos HTTP,
+validación de entradas y autorización de cada endpoint.
+
+### 5. Pruebas de humo
+
+Verifican rápidamente las rutas esenciales y el control básico de CSRF:
+
+```powershell
+python -m pytest tests -m smoke -v
+```
+
+Como verificación manual adicional, inicia el servidor:
+
+```powershell
+python run.py
+```
+
+Y comprueba la respuesta HTTP desde la primera terminal:
+
+```powershell
+curl.exe -i http://127.0.0.1:5000/
+```
+
+### 6. Pruebas de interfaz (UI)
+
+La suite actual no tiene Selenium ni Playwright configurados. Si otro proyecto los usa,
+ejecuta los tests de navegador que incluya. Para añadir Playwright a un entorno de prueba:
+
+```powershell
+python -m pip install pytest-playwright
+python -m playwright install
+python -m pytest tests\ui -v
+```
+
+Los últimos dos comandos requieren que existan tests de UI y que estén configurados para
+Playwright. Revisa las instrucciones propias del proyecto antes de instalar dependencias.
+
+### 7. Pruebas de rendimiento
+
+El repositorio contiene `tests\performance\locustfile.py`, pero Locust no está listado en `requirements.txt`.
+Instálalo solo en el entorno de desarrollo/pruebas si vas a ejecutar esta prueba. Primero
+inicia la aplicación con `python run.py`; luego, en otra terminal:
+
+```powershell
+python -m pip install locust
+python -m locust -f tests\performance\locustfile.py --host http://127.0.0.1:5000 --headless -u 10 -r 2 -t 1m
+```
+
+Esto simula una carga pequeña durante un minuto contra la página pública. Aumenta usuarios
+y duración gradualmente, y nunca hagas una prueba de carga sin autorización contra un
+sistema ajeno o de producción.
+
+### 8. Pruebas de aceptación
+
+No tienen un único comando: se ejecutan los casos acordados con quien solicita el sistema
+y se registra el resultado. Para este proyecto, revisa el
+[Plan de Aceptación](../Entrega_Viernes/01_Plan_Aceptacion/Plan_Aceptacion.md) y completa
+cada caso con datos de prueba, resultado esperado/obtenido, estado y evidencia. Si los casos
+están automatizados con Pytest o Playwright, ejecútalos además de la validación manual.
+
+### 9. Regresión final antes de entregar
+
+Para CI o una ejecución local sin base dedicada, corre todos los tests que no escriben en la
+base configurada:
+
+```powershell
+python -m pytest tests -m "not database" -q
+```
+
+La suite completa sin filtro incluye la integración de login con escritura a BD; ejecútala
+solo con una base exclusiva de pruebas, nunca contra una base real o compartida.
 
 ---
 
@@ -142,10 +304,10 @@ pytest tests/
 
 | Comando | Descripción |
 |---------|-------------|
-| `flask seed` | Poblar datos iniciales |
-| `flask db migrate -m "mensaje"` | Crear nueva migración |
-| `flask db upgrade` | Aplicar migraciones |
-| `flask db downgrade` | Revertir última migración |
+| `flask --app run.py seed` | Poblar datos iniciales |
+| `flask --app run.py db migrate -m "mensaje"` | Generar una migración nueva en desarrollo |
+| `flask --app run.py db upgrade` | Aplicar migraciones existentes |
+| `flask --app run.py db downgrade` | Revertir última migración |
 | `python run.py` | Iniciar servidor |
 
 ---

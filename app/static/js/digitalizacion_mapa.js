@@ -1,12 +1,18 @@
-const estadoCambios = { creados: [], actualizados: {}, eliminados: new Set(), comunidad: null, layout: null };
+const estadoCambios = { creados: [], actualizados: {}, eliminados: new Set(), comunidad: null, layout: null, imagen: null };
 const mapaCapas = {};
 let capaComunidad = null; 
 let capaLayout = null;
+let capaImagenGuia = null;
 let geometriaComunidadOriginal = null;
 let catalogoSimbolos = [];
 const historialAcciones = [];
 const ZOOM_BASE_ESCALA = 16;
 let posicionOriginalLayout = null; 
+let puntosAlineacionGuia = [];
+let modoAlinearGuia = false;
+let capturarEsquinaGuia = null;
+let urlImagenGuia = null;
+let guiaVisible = true;
 
 // --- FUNCIONES DE APOYO ---
 function parsearEstilo(estilo) {
@@ -15,14 +21,36 @@ function parsearEstilo(estilo) {
     return estilo;
 }
 
+function escaparHTML(valor) {
+    return String(valor ?? '').replace(/[&<>'"]/g, caracter => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    })[caracter]);
+}
+
+function colorSeguro(color, respaldo = '#3388ff') {
+    return typeof color === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)
+        ? color
+        : respaldo;
+}
+
+function urlImagenSegura(url) {
+    if (typeof url !== 'string' || url.length > 3 * 1024 * 1024) return '';
+    if (/^\/static\/[A-Za-z0-9_./-]+$/.test(url) && !url.includes('..')) return url;
+    return /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(url) ? url : '';
+}
+
 function obtenerEstiloVisual(props) {
     const estPers = parsearEstilo(props.estilo_personalizado);
     const estDef = parsearEstilo(props.estilo_defecto);
-    return Object.assign({}, estDef, estPers);
+    const estilo = Object.assign({}, estDef, estPers);
+    if (estilo.isIcon) estilo.iconUrl = urlImagenSegura(estilo.iconUrl);
+    return estilo;
 }
 
 function asegurarPatronSVG(tipo, color) {
     if (!tipo || tipo === 'solido') return color;
+    if (!['rayado', 'cuadricula', 'triangulo', 'pentagono'].includes(tipo)) return color;
+    color = colorSeguro(color);
     const idPatron = `patron-${tipo}-${color.replace('#', '')}`;
     let defs = document.getElementById('mapa-patrones-defs');
     
@@ -155,7 +183,7 @@ function recolectarEstilosSwal() {
     const grosorEl = popup.querySelector('#swal-grosor');
     const grosorInput = grosorEl ? (parseInt(grosorEl.value) || 0) : 2;
     const bordeInput = popup.querySelector('#swal-borde-estilo')?.value || '';
-    const iconInput = popup.querySelector('#swal-icono-b64')?.value || ''; 
+    const iconInput = urlImagenSegura(popup.querySelector('#swal-icono-b64')?.value || '');
 
     let estilo = {};
     if (iconInput && iconInput.trim() !== '') { 
@@ -182,6 +210,8 @@ function obtenerHtmlFormularioElemento(opcionesSimbologia, tipoFigura, datosPrev
     const esPoligono = (tipoFigura === 'Polygon' || tipoFigura === 'Rectangle');
     const esPunto = (tipoFigura === 'Marker' || tipoFigura === 'Point' || tipoFigura === 'CircleMarker');
     const tienePersonalizacionActiva = datosPrevios && datosPrevios.estilo_personalizado && Object.keys(datosPrevios.estilo_personalizado).length > 0;
+    const grosorEstilo = Number(est.weight);
+    const grosorSeguro = Number.isFinite(grosorEstilo) ? Math.max(0, Math.min(grosorEstilo, 10)) : 2;
 
     let html = `<div class="space-y-4 text-left">`;
     
@@ -211,7 +241,7 @@ function obtenerHtmlFormularioElemento(opcionesSimbologia, tipoFigura, datosPrev
             </div>
             <div>
                 <label class="block text-xs font-semibold text-gray-600 uppercase">Nombre Propio (Opcional)</label>
-                <input type="text" id="swal-nombre-propio" value="${nombrePropioActual}" placeholder="Ej: Quebrada La Ruezga" class="w-full mt-1 p-2 border border-gray-300 rounded-md text-sm outline-none shadow-sm">
+                <input type="text" id="swal-nombre-propio" value="${escaparHTML(nombrePropioActual)}" placeholder="Ej: Quebrada La Ruezga" class="w-full mt-1 p-2 border border-gray-300 rounded-md text-sm outline-none shadow-sm">
             </div>
             <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg shadow-sm relative">
                 <div class="flex flex-wrap justify-between items-center mb-2 gap-1">
@@ -228,20 +258,20 @@ function obtenerHtmlFormularioElemento(opcionesSimbologia, tipoFigura, datosPrev
             <div class="grid grid-cols-1 gap-3 mt-2">
                 <div>
                     <label class="text-xs text-gray-700 font-medium">Icono Personalizado</label>
-                    <input type="file" id="swal-icono-file" accept="image/png, image/jpeg, image/svg+xml, image/webp" class="w-full p-1.5 border border-gray-300 rounded text-xs outline-none shadow-sm bg-white" onchange="if(this.files[0]){ const r = new FileReader(); r.onload=e=>{ document.getElementById('swal-icono-b64').value=e.target.result; const p = document.getElementById('preview-icono'); p.src=e.target.result; document.getElementById('preview-icono-container').style.display='flex'; }; r.readAsDataURL(this.files[0]); }">
-                    <input type="hidden" id="swal-icono-b64" value="${est.iconUrl || ''}">
+                    <input type="file" id="swal-icono-file" accept="image/png, image/jpeg, image/webp" class="w-full p-1.5 border border-gray-300 rounded text-xs outline-none shadow-sm bg-white" onchange="if(this.files[0]){ const r = new FileReader(); r.onload=e=>{ document.getElementById('swal-icono-b64').value=e.target.result; const p = document.getElementById('preview-icono'); p.src=e.target.result; document.getElementById('preview-icono-container').style.display='flex'; }; r.readAsDataURL(this.files[0]); }">
+                    <input type="hidden" id="swal-icono-b64" value="${escaparHTML(urlImagenSegura(est.iconUrl) || '')}">
                 </div>
 
                 <!-- Recuadro debajo de subir icono con el icono actual en tiempo real -->
                 <div id="preview-icono-container" class="p-2 bg-white border border-gray-200 rounded-md flex items-center gap-3 shadow-sm" style="${tieneIcono ? 'display: flex;' : 'display: none;'}">
                     <span class="text-[11px] font-medium text-gray-600">Icono actual:</span>
-                    <img id="preview-icono" src="${est.iconUrl || ''}" class="h-10 w-10 object-contain bg-gray-50 border border-gray-200 rounded p-1 shadow-sm" alt="Vista previa">
+                    <img id="preview-icono" src="${escaparHTML(urlImagenSegura(est.iconUrl) || '')}" class="h-10 w-10 object-contain bg-gray-50 border border-gray-200 rounded p-1 shadow-sm" alt="Vista previa">
                     <button type="button" onclick="quitarIconoSwal()" class="ml-auto text-xs bg-red-50 hover:bg-red-100 text-red-600 font-semibold px-2 py-1 rounded border border-red-200 transition">Quitar icono</button>
                 </div>
 
                 <div>
                     <label class="text-xs text-gray-700 font-medium">Color Base (aplica si no hay ícono)</label>
-                    <input type="color" id="swal-color-personalizado" value="${est.color || '#3388ff'}" class="w-full h-8 rounded cursor-pointer border border-gray-300 p-0 shadow-sm">
+                    <input type="color" id="swal-color-personalizado" value="${colorSeguro(est.color)}" class="w-full h-8 rounded cursor-pointer border border-gray-300 p-0 shadow-sm">
                 </div>
             </div>`;
     } else {
@@ -249,7 +279,7 @@ function obtenerHtmlFormularioElemento(opcionesSimbologia, tipoFigura, datosPrev
             <div class="grid grid-cols-2 gap-3 mt-2">
                 <div>
                     <label class="text-xs text-gray-700 font-medium">Color Base</label>
-                    <input type="color" id="swal-color-personalizado" value="${est.color || '#3388ff'}" class="w-full h-8 rounded cursor-pointer border border-gray-300 p-0 shadow-sm">
+                    <input type="color" id="swal-color-personalizado" value="${colorSeguro(est.color)}" class="w-full h-8 rounded cursor-pointer border border-gray-300 p-0 shadow-sm">
                 </div>`;
 
         if (esPoligono) {
@@ -269,7 +299,7 @@ function obtenerHtmlFormularioElemento(opcionesSimbologia, tipoFigura, datosPrev
         html += `
                 <div>
                     <label class="text-xs text-gray-700 font-medium">Grosor Borde</label>
-                    <input type="number" id="swal-grosor" value="${est.weight !== undefined ? est.weight : 2}" min="0" max="10" class="w-full p-1.5 border border-gray-300 rounded text-xs outline-none shadow-sm bg-white">
+                    <input type="number" id="swal-grosor" value="${grosorSeguro}" min="0" max="10" class="w-full p-1.5 border border-gray-300 rounded text-xs outline-none shadow-sm bg-white">
                 </div>
                 <div>
                     <label class="text-xs text-gray-700 font-medium">Estilo de Borde</label>
@@ -286,7 +316,7 @@ function obtenerHtmlFormularioElemento(opcionesSimbologia, tipoFigura, datosPrev
             </div>
             <div>
                 <label class="block text-xs font-semibold text-gray-600 uppercase">Descripción (Opcional)</label>
-                <textarea id="swal-desc" rows="3" class="w-full mt-1 p-2 border border-gray-300 rounded-md text-sm outline-none shadow-sm">${datosPrevios ? (datosPrevios.descripcion || '') : ''}</textarea>
+                <textarea id="swal-desc" rows="3" class="w-full mt-1 p-2 border border-gray-300 rounded-md text-sm outline-none shadow-sm">${escaparHTML(datosPrevios ? (datosPrevios.descripcion || '') : '')}</textarea>
             </div>
         </div>
     </div>`;
@@ -314,6 +344,78 @@ function deshacerUltimaAccion() {
     if (historialAcciones.length === 0) return;
 
     const ultimaAccion = historialAcciones.pop();
+
+    if (ultimaAccion.tipo === 'crear_elemento') {
+        const fid = String(ultimaAccion.id);
+        const capa = ultimaAccion.capa || mapaCapas[fid];
+        if (capa && map.hasLayer(capa)) map.removeLayer(capa);
+        delete mapaCapas[fid];
+        estadoCambios.creados = estadoCambios.creados.filter(elemento => elemento.tempId !== fid);
+        renderizarLeyenda();
+        actualizarBotonDeshacer();
+        return;
+    }
+
+    if (ultimaAccion.tipo === 'eliminar_elemento') {
+        const fid = String(ultimaAccion.id);
+        const capa = ultimaAccion.capa;
+        if (!capa) return;
+
+        if (fid.startsWith('temp_')) {
+            if (ultimaAccion.datosCreacion) {
+                estadoCambios.creados.push(ultimaAccion.datosCreacion);
+            }
+        } else {
+            estadoCambios.eliminados.delete(fid);
+            if (ultimaAccion.datosActualizacion) {
+                estadoCambios.actualizados[fid] = ultimaAccion.datosActualizacion;
+            }
+        }
+
+        mapaCapas[fid] = capa;
+        if (!map.hasLayer(capa)) map.addLayer(capa);
+        renderizarLeyenda();
+        actualizarBotonDeshacer();
+        return;
+    }
+
+    if (ultimaAccion.tipo === 'editar_geometria') {
+        const fid = String(ultimaAccion.id);
+        const capa = ultimaAccion.capa || mapaCapas[fid];
+        if (!capa) return;
+
+        const geometriaAnterior = JSON.parse(JSON.stringify(ultimaAccion.geometriaAnterior));
+        const capaAnterior = L.geoJSON({
+            type: 'Feature',
+            properties: {},
+            geometry: geometriaAnterior
+        }).getLayers()[0];
+        if (capa.setLatLngs && capaAnterior.setLatLngs) {
+            capa.setLatLngs(capaAnterior.getLatLngs());
+        } else if (capa.setLatLng && capaAnterior.getLatLng) {
+            capa.setLatLng(capaAnterior.getLatLng());
+        }
+        capa.feature.geometry = geometriaAnterior;
+
+        if (fid.startsWith('temp_')) {
+            const creado = estadoCambios.creados.find(elemento => elemento.tempId === fid);
+            if (creado) creado.geometria = geometriaAnterior;
+        } else if (ultimaAccion.actualizacionAnterior) {
+            estadoCambios.actualizados[fid] = ultimaAccion.actualizacionAnterior;
+        } else {
+            const actualizacionActual = estadoCambios.actualizados[fid];
+            if (actualizacionActual) {
+                delete actualizacionActual.geometria;
+                if (Object.keys(actualizacionActual).length === 0) {
+                    delete estadoCambios.actualizados[fid];
+                }
+            }
+        }
+
+        renderizarLeyenda();
+        actualizarBotonDeshacer();
+        return;
+    }
 
     if (ultimaAccion.tipo === 'editar_elemento') {
         const fid = ultimaAccion.id;
@@ -349,6 +451,8 @@ function deshacerUltimaAccion() {
                     newMarker.feature = capa.feature; newMarker.featureId = fid; newMarker.id_elemento = capa.id_elemento;
                     newMarker.id_simbologia = capa.id_simbologia; newMarker.nombre_elemento = capa.nombre_elemento;
                     newMarker.nombre_propio = capa.nombre_propio; newMarker.descripcion = capa.descripcion; newMarker.estiloCustom = capa.estiloCustom;
+                    newMarker.on('pm:update', gestionarCambioCapa);
+                    newMarker.on('pm:dragend', gestionarCambioCapa);
                     newMarker.on('click', function(e) { abrirPopupUnico(newMarker, props, fid, e.latlng); });
                     newMarker.addTo(map); mapaCapas[fid] = newMarker; capa = newMarker;
                 } else if (capa instanceof L.Marker) {
@@ -367,6 +471,8 @@ function deshacerUltimaAccion() {
                     newCircle.feature = capa.feature; newCircle.featureId = fid; newCircle.id_elemento = capa.id_elemento;
                     newCircle.id_simbologia = capa.id_simbologia; newCircle.nombre_elemento = capa.nombre_elemento;
                     newCircle.nombre_propio = capa.nombre_propio; newCircle.descripcion = capa.descripcion; newCircle.estiloCustom = capa.estiloCustom;
+                    newCircle.on('pm:update', gestionarCambioCapa);
+                    newCircle.on('pm:dragend', gestionarCambioCapa);
                     newCircle.on('click', function(e) { abrirPopupUnico(newCircle, props, fid, e.latlng); });
                     newCircle.addTo(map); mapaCapas[fid] = newCircle; capa = newCircle;
                 } else if (capa instanceof L.CircleMarker) {
@@ -394,7 +500,7 @@ function deshacerUltimaAccion() {
         if (capa.getPopup()) {
             const nuevoContenido = typeof generarContenidoPopup === 'function' 
                 ? generarContenidoPopup(capa, props, fid) 
-                : `<b>${props.nombre_propio || props.nombre_elemento}</b><br>${props.descripcion || ''}`;
+                : `<b>${escaparHTML(props.nombre_propio || props.nombre_elemento || '')}</b><br>${escaparHTML(props.descripcion || '')}`;
             
             capa.setPopupContent(nuevoContenido);
         }
@@ -406,7 +512,7 @@ function deshacerUltimaAccion() {
 }
 
 function hayCambiosPendientes() { 
-    return estadoCambios.creados.length > 0 || Object.keys(estadoCambios.actualizados).length > 0 || estadoCambios.eliminados.size > 0 || estadoCambios.comunidad !== null || estadoCambios.layout !== null; 
+    return estadoCambios.creados.length > 0 || Object.keys(estadoCambios.actualizados).length > 0 || estadoCambios.eliminados.size > 0 || estadoCambios.comunidad !== null || estadoCambios.layout !== null || estadoCambios.imagen !== null;
 }
 
 // --- LOGICA DEL LAYOUT ---
@@ -516,9 +622,9 @@ function actualizarPopup(capa, props, fid) {
 
     const contenidoHTML = `
         <div class="p-2 w-full max-w-xs text-slate-800 box-border overflow-hidden">
-            <h3 class="font-bold text-sm text-slate-900 mb-0.5 truncate">${titulo}</h3>
-            ${props.nombre_elemento ? `<p class="text-[11px] font-semibold text-blue-600 mb-1 truncate">${props.nombre_elemento}</p>` : ''}
-            <p class="text-xs text-slate-600 mb-3 leading-relaxed break-words">${descripcion}</p>
+            <h3 class="font-bold text-sm text-slate-900 mb-0.5 truncate">${escaparHTML(titulo)}</h3>
+            ${props.nombre_elemento ? `<p class="text-[11px] font-semibold text-blue-600 mb-1 truncate">${escaparHTML(props.nombre_elemento)}</p>` : ''}
+            <p class="text-xs text-slate-600 mb-3 leading-relaxed break-words">${escaparHTML(descripcion)}</p>
             
             <div class="pt-2 border-t border-slate-100 grid grid-cols-2 gap-1.5 w-full">
                 <button type="button" 
@@ -657,7 +763,7 @@ function renderizarLeyenda() {
         grupoLi.innerHTML = `
             <div class="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-700 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600 active:bg-gray-200 transition-colors" onclick="toggleAcordeonCategoria('${idCat}', '${idIcon}')">
                 <h4 class="text-[11px] sm:text-xs font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider select-none flex items-center">
-                    ${categoria}
+                    ${escaparHTML(categoria)}
                 </h4>
                 <svg id="${idIcon}" class="w-3.5 h-3.5 text-gray-500 dark:text-gray-400 transition-transform" style="transform: rotate(90deg);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
             </div>
@@ -670,9 +776,9 @@ function renderizarLeyenda() {
             let iconHtml = '';
             
             if (data.estilo && data.estilo.isIcon && data.estilo.iconUrl) { 
-                iconHtml = `<img src="${data.estilo.iconUrl}" class="w-4 h-4 object-contain">`; 
+                iconHtml = `<img src="${escaparHTML(urlImagenSegura(data.estilo.iconUrl))}" class="w-4 h-4 object-contain">`;
             } else { 
-                const color = (data.estilo && (data.estilo.fillColor || data.estilo.color)) || '#3b82f6'; 
+                const color = colorSeguro(data.estilo && (data.estilo.fillColor || data.estilo.color), '#3b82f6');
                 const patron = (typeof asegurarPatronSVG === 'function' && data.estilo && data.estilo.patron && data.estilo.patron !== 'solido') ? asegurarPatronSVG(data.estilo.patron, color) : color; 
                 
                 if (key.includes('Line')) {
@@ -692,7 +798,7 @@ function renderizarLeyenda() {
                 <input type="checkbox" ${estanVisibles ? 'checked' : ''} class="w-3 h-3 text-blue-600 bg-gray-100 border-gray-300 rounded cursor-pointer" onclick="typeof toggleVisibilidadGrupo === 'function' ? toggleVisibilidadGrupo(event, '${idsJson}') : null">
                 <div class="flex-1 overflow-hidden flex items-center" onclick="typeof centrarGrupo === 'function' ? centrarGrupo('${idsJson}') : null">
                     ${iconHtml}
-                    <p class="ml-2 text-[11px] sm:text-xs font-medium text-gray-600 dark:text-gray-300 truncate cursor-pointer select-none" title="${data.subcategoria}">${data.subcategoria}</p>
+                    <p class="ml-2 text-[11px] sm:text-xs font-medium text-gray-600 dark:text-gray-300 truncate cursor-pointer select-none" title="${escaparHTML(data.subcategoria)}">${escaparHTML(data.subcategoria)}</p>
                     ${badgeCantidad}
                 </div>
             `;
@@ -700,6 +806,188 @@ function renderizarLeyenda() {
         }
         contenedor.appendChild(grupoLi);
     }
+}
+
+function actualizarControlesImagenGuia() {
+    const btnAlinear = document.getElementById('btn-alinear-guia');
+    const btnVisibilidad = document.getElementById('btn-visibilidad-guia');
+    const opacidad = document.getElementById('opacidad-guia');
+    if (btnAlinear) {
+        btnAlinear.disabled = !urlImagenGuia;
+        btnAlinear.innerHTML = modoAlinearGuia
+            ? '<i data-lucide="x" class="w-4 h-4 inline mr-1"></i> Cancelar alineación'
+            : '<i data-lucide="crosshair" class="w-4 h-4 inline mr-1"></i> Alinear guía';
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    if (btnVisibilidad) {
+        btnVisibilidad.disabled = !capaImagenGuia;
+        btnVisibilidad.textContent = guiaVisible ? 'Ocultar guía' : 'Mostrar guía';
+    }
+    if (opacidad) opacidad.disabled = !capaImagenGuia;
+}
+
+function actualizarEstadoImagenGuia(mensaje, estado = 'neutral') {
+    const indicador = document.getElementById('estado-imagen-guia');
+    if (!indicador) return;
+    const clases = {
+        neutral: 'text-xs text-gray-500 dark:text-gray-400',
+        loading: 'text-xs text-blue-700 dark:text-blue-300',
+        success: 'text-xs text-green-700 dark:text-green-300',
+        error: 'text-xs text-red-700 dark:text-red-300'
+    };
+    indicador.className = clases[estado] || clases.neutral;
+    indicador.textContent = mensaje;
+}
+
+function mostrarImagenGuia(url, limites, visible = true) {
+    urlImagenGuia = url || null;
+    if (capaImagenGuia && map.hasLayer(capaImagenGuia)) map.removeLayer(capaImagenGuia);
+    capaImagenGuia = null;
+    guiaVisible = visible;
+
+    if (!urlImagenGuia) {
+        actualizarEstadoImagenGuia('Sin guía cargada');
+        actualizarControlesImagenGuia();
+        return Promise.resolve(null);
+    }
+
+    if (!limites) {
+        actualizarEstadoImagenGuia('Guía cargada; alinéala para mostrarla', 'loading');
+        actualizarControlesImagenGuia();
+        return Promise.resolve(null);
+    }
+
+    if (!map.getPane('guiaPane')) {
+        map.createPane('guiaPane');
+        map.getPane('guiaPane').style.zIndex = '350';
+    }
+
+    const capa = L.imageOverlay(urlImagenGuia, limites, {
+        opacity: (Number(document.getElementById('opacidad-guia')?.value) || 60) / 100,
+        pane: 'guiaPane',
+        interactive: false
+    });
+    capaImagenGuia = capa;
+    if (!guiaVisible) {
+        actualizarEstadoImagenGuia('Guía cargada, pero está oculta', 'success');
+        actualizarControlesImagenGuia();
+        return Promise.resolve(capa);
+    }
+
+    actualizarEstadoImagenGuia('Cargando imagen guía...', 'loading');
+    const carga = new Promise((resolve, reject) => {
+        capa.once('load', () => {
+            if (capaImagenGuia === capa) {
+                actualizarEstadoImagenGuia('Guía visible en el mapa', 'success');
+            }
+            resolve(capa);
+        });
+        capa.once('error', () => {
+            if (capaImagenGuia === capa) {
+                if (map.hasLayer(capa)) map.removeLayer(capa);
+                capaImagenGuia = null;
+                actualizarEstadoImagenGuia('No se pudo mostrar la imagen guía', 'error');
+                actualizarControlesImagenGuia();
+            }
+            reject(new Error('El servidor guardó el archivo, pero no se pudo mostrar. Revisa tu conexión o vuelve a cargar la imagen.'));
+        });
+        capa.addTo(map);
+    });
+    actualizarControlesImagenGuia();
+    return carga;
+}
+
+function iniciarAlineacionImagenGuia() {
+    if (!urlImagenGuia) return;
+    if (modoAlinearGuia) {
+        modoAlinearGuia = false;
+        if (capturarEsquinaGuia) map.off('click', capturarEsquinaGuia);
+        capturarEsquinaGuia = null;
+        puntosAlineacionGuia = [];
+        map.getContainer().style.cursor = '';
+        actualizarControlesImagenGuia();
+        return;
+    }
+    if (capturarEsquinaGuia) map.off('click', capturarEsquinaGuia);
+    modoAlinearGuia = true;
+    puntosAlineacionGuia = [];
+    map.getContainer().style.cursor = 'crosshair';
+    actualizarControlesImagenGuia();
+    Swal.fire({
+        toast: true,
+        position: 'top',
+        icon: 'info',
+        title: 'Marca dos esquinas opuestas de la imagen en el mapa.',
+        showConfirmButton: false,
+        timer: 3000
+    });
+
+    capturarEsquinaGuia = evento => {
+        if (!modoAlinearGuia) return;
+        puntosAlineacionGuia.push(evento.latlng);
+        if (puntosAlineacionGuia.length < 2) {
+            Swal.fire({
+                toast: true,
+                position: 'top',
+                icon: 'info',
+                title: 'Ahora marca la esquina opuesta.',
+                showConfirmButton: false,
+                timer: 2000
+            });
+            return;
+        }
+
+        modoAlinearGuia = false;
+        map.off('click', capturarEsquinaGuia);
+        capturarEsquinaGuia = null;
+        map.getContainer().style.cursor = '';
+        actualizarControlesImagenGuia();
+        const [primera, segunda] = puntosAlineacionGuia;
+        const bounds = L.latLngBounds(
+            [Math.min(primera.lat, segunda.lat), Math.min(primera.lng, segunda.lng)],
+            [Math.max(primera.lat, segunda.lat), Math.max(primera.lng, segunda.lng)]
+        );
+        if (bounds.getSouth() === bounds.getNorth() || bounds.getWest() === bounds.getEast()) {
+            puntosAlineacionGuia = [];
+            Swal.fire('Esquinas no válidas', 'Selecciona dos esquinas diagonales distintas.', 'warning');
+            return;
+        }
+
+        estadoCambios.imagen = bounds;
+        mostrarImagenGuia(urlImagenGuia, bounds, true).catch(error => {
+            Swal.fire('No se pudo mostrar la guía', error.message, 'error');
+        });
+        map.fitBounds(bounds);
+    };
+    map.on('click', capturarEsquinaGuia);
+}
+
+async function cargarImagenGuia(archivo) {
+    actualizarEstadoImagenGuia('Subiendo imagen guía...', 'loading');
+    const formulario = new FormData();
+    formulario.append('imagen_guia', archivo);
+    const respuesta = await fetch(window.ONCC_CONFIG.urlSubirImagenGuia, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': window.ONCC_CONFIG.csrfToken },
+        body: formulario
+    });
+    let datos;
+    try {
+        datos = await respuesta.json();
+    } catch {
+        throw new Error('No se recibió confirmación del servidor. Comprueba si tu sesión sigue activa e inténtalo de nuevo.');
+    }
+    if (!respuesta.ok) throw new Error(datos.message || 'No se pudo cargar la imagen guía.');
+
+    const limitesIniciales = map.getBounds();
+    estadoCambios.imagen = limitesIniciales;
+    if (!datos.ruta_imagen_mapa) throw new Error('El servidor no devolvió la ruta de la imagen cargada.');
+    await mostrarImagenGuia(datos.ruta_imagen_mapa, limitesIniciales);
+    Swal.fire({
+        icon: 'success',
+        title: 'Guía cargada y visible',
+        text: datos.message
+    });
 }
 
 window.toggleAcordeonCategoria = function(categoriaId, iconoId) {
@@ -833,7 +1121,7 @@ window.editarElementoUi = async function(id) {
         if ((esPunto && (dbTipo.includes('point') || dbTipo.includes('punto'))) || 
             (esLinea && (dbTipo.includes('line') || dbTipo.includes('línea'))) || 
             (esPol && (dbTipo.includes('polygon') || dbTipo.includes('poligono')))) {
-            opciones += `<option value="${s.id_simbologia}" data-cat="${s.categoria}" data-nom="${s.nombre_elemento}" ${(s.id_simbologia == props.id_simbologia) ? 'selected' : ''}>${s.categoria} - ${s.nombre_elemento}</option>`;
+            opciones += `<option value="${s.id_simbologia}" data-cat="${escaparHTML(s.categoria)}" data-nom="${escaparHTML(s.nombre_elemento)}" ${(s.id_simbologia == props.id_simbologia) ? 'selected' : ''}>${escaparHTML(s.categoria)} - ${escaparHTML(s.nombre_elemento)}</option>`;
         }
     });
 
@@ -908,6 +1196,7 @@ window.editarElementoUi = async function(id) {
                 id_simbologia: formValues.id_simbologia, 
                 descripcion: formValues.desc, 
                 nombre_propio: formValues.nombrePropio, 
+                geometria: capa.toGeoJSON().geometry,
                 estilo_personalizado: formValues.estiloCustom 
             }); 
         }
@@ -926,6 +1215,8 @@ window.editarElementoUi = async function(id) {
                     newMarker.feature = capa.feature; newMarker.featureId = fid; newMarker.id_elemento = capa.id_elemento;
                     newMarker.id_simbologia = capa.id_simbologia; newMarker.nombre_elemento = capa.nombre_elemento;
                     newMarker.nombre_propio = capa.nombre_propio; newMarker.descripcion = capa.descripcion; newMarker.estiloCustom = capa.estiloCustom;
+                    newMarker.on('pm:update', gestionarCambioCapa);
+                    newMarker.on('pm:dragend', gestionarCambioCapa);
                     newMarker.on('click', function(e) { abrirPopupUnico(newMarker, props, fid, e.latlng); });
                     newMarker.addTo(map); mapaCapas[fid] = newMarker; capa = newMarker;
                 } else if (capa instanceof L.Marker) {
@@ -944,6 +1235,8 @@ window.editarElementoUi = async function(id) {
                     newCircle.feature = capa.feature; newCircle.featureId = fid; newCircle.id_elemento = capa.id_elemento;
                     newCircle.id_simbologia = capa.id_simbologia; newCircle.nombre_elemento = capa.nombre_elemento;
                     newCircle.nombre_propio = capa.nombre_propio; newCircle.descripcion = capa.descripcion; newCircle.estiloCustom = capa.estiloCustom;
+                    newCircle.on('pm:update', gestionarCambioCapa);
+                    newCircle.on('pm:dragend', gestionarCambioCapa);
                     newCircle.on('click', function(e) { abrirPopupUnico(newCircle, props, fid, e.latlng); });
                     newCircle.addTo(map); mapaCapas[fid] = newCircle; capa = newCircle;
                 } else if (capa instanceof L.CircleMarker) {
@@ -980,7 +1273,7 @@ window.editarElementoUi = async function(id) {
 function cargarCapasDelServidor(mapaId, opcionesGeoJson) {
     fetch(`/geomatica/mapas/${mapaId}`)
         .then(res => {
-            if (!res.ok) throw new Error("Error al consultar el mapa");
+            if (!res.ok) throw new Error(`No se pudo consultar el mapa (${res.status}).`);
             return res.json();
         })
         .then(data => {
@@ -1001,10 +1294,6 @@ function cargarCapasDelServidor(mapaId, opcionesGeoJson) {
                 
                 capaLayout.isLayout = true;
                 posicionOriginalLayout = capaLayout.getBounds();
-                
-                if (typeof estadoCambios !== 'undefined') {
-                    estadoCambios.layout = capaLayout.getBounds();
-                }
 
                 capaLayout.options.pmIgnore = false; 
                 if (map.pm) {
@@ -1047,6 +1336,7 @@ function cargarCapasDelServidor(mapaId, opcionesGeoJson) {
                         
                         // Re-vinculamos los eventos de guardado y actualización
                         layer.on('pm:update', gestionarCambioCapa);
+                        layer.on('pm:dragend', gestionarCambioCapa);
                         layer.on('pm:cut', gestionarCambioCapa);
                     }
                 }).addTo(map);
@@ -1119,8 +1409,25 @@ function cargarCapasDelServidor(mapaId, opcionesGeoJson) {
                     renderizarLeyenda();
                 }
             }
+
+            const limitesImagen = data.limites_imagen ||
+                (data.ruta_imagen_mapa ? map.getBounds() : null);
+            mostrarImagenGuia(data.ruta_imagen_mapa, limitesImagen).catch(error => {
+                console.error('No se pudo mostrar la imagen guía:', error);
+                Swal.fire('No se pudo mostrar la guía', error.message, 'error');
+            });
+            if (data.imagen_guia_no_disponible) {
+                Swal.fire(
+                    'Imagen guía no disponible',
+                    'El archivo asociado al mapa no está en el servidor. Vuelve a cargar la imagen para usarla como guía.',
+                    'warning'
+                );
+            }
         })
-        .catch(err => console.error("Error cargando capas del servidor:", err));
+        .catch(err => {
+            console.error('Error cargando capas del servidor:', err);
+            Swal.fire('No se pudo cargar el mapa', err.message || 'Comprueba tu conexión y tus permisos.', 'error');
+        });
 }
 
 async function gestionarCambioCapa(e) {
@@ -1141,7 +1448,23 @@ async function gestionarCambioCapa(e) {
     }
 
     if (capa.featureId) { 
-        const nuevaGeom = capa.toGeoJSON().geometry; capa.feature.geometry = nuevaGeom; let fid = String(capa.featureId); 
+        const nuevaGeom = capa.toGeoJSON().geometry;
+        const geometriaAnterior = capa.feature && capa.feature.geometry;
+        if (geometriaAnterior && JSON.stringify(geometriaAnterior) === JSON.stringify(nuevaGeom)) return;
+        const fid = String(capa.featureId);
+        const actualizacionAnterior = !fid.startsWith('temp_') && estadoCambios.actualizados[fid]
+            ? JSON.parse(JSON.stringify(estadoCambios.actualizados[fid]))
+            : null;
+        historialAcciones.push({
+            tipo: 'editar_geometria',
+            id: fid,
+            capa,
+            geometriaAnterior: geometriaAnterior ? JSON.parse(JSON.stringify(geometriaAnterior)) : null,
+            actualizacionAnterior
+        });
+        actualizarBotonDeshacer();
+        capa.feature = capa.feature || { type: 'Feature', properties: {} };
+        capa.feature.geometry = nuevaGeom;
         if (fid.startsWith('temp_')) { let idx = estadoCambios.creados.findIndex(c => c.tempId === fid); if (idx !== -1) estadoCambios.creados[idx].geometria = nuevaGeom; } 
         else { if (!estadoCambios.actualizados[fid]) estadoCambios.actualizados[fid] = {}; estadoCambios.actualizados[fid].geometria = nuevaGeom; }
     }
@@ -1168,6 +1491,8 @@ document.addEventListener("DOMContentLoaded", function() {
 
     const limitesMundo = L.latLngBounds(L.latLng(-85, -180), L.latLng(85, 180));
     window.map = L.map('map', { maxBounds: limitesMundo, maxBoundsViscosity: 1.0, minZoom: 3 }).setView([7.5, -66.0], ZOOM_BASE_ESCALA);
+    map.createPane('guiaPane');
+    map.getPane('guiaPane').style.zIndex = '350';
     L.control.scale({
         position: 'bottomleft',
         metric: true,
@@ -1207,6 +1532,37 @@ document.addEventListener("DOMContentLoaded", function() {
         collapsed: true 
     }).addTo(map);
 
+    document.getElementById('btn-cargar-guia').addEventListener('click', () => {
+        document.getElementById('input-imagen-guia').click();
+    });
+    document.getElementById('input-imagen-guia').addEventListener('change', async evento => {
+        const archivo = evento.target.files && evento.target.files[0];
+        if (!archivo) return;
+        try {
+            await cargarImagenGuia(archivo);
+        } catch (error) {
+            actualizarEstadoImagenGuia(error.message, 'error');
+            Swal.fire('Error al cargar la guía', error.message, 'error');
+        } finally {
+            evento.target.value = '';
+        }
+    });
+    document.getElementById('btn-alinear-guia').addEventListener('click', iniciarAlineacionImagenGuia);
+    document.getElementById('btn-visibilidad-guia').addEventListener('click', () => {
+        if (!capaImagenGuia) return;
+        guiaVisible = !guiaVisible;
+        if (guiaVisible) capaImagenGuia.addTo(map);
+        else map.removeLayer(capaImagenGuia);
+        actualizarEstadoImagenGuia(
+            guiaVisible ? 'Guía visible en el mapa' : 'Guía cargada, pero está oculta',
+            'success'
+        );
+        actualizarControlesImagenGuia();
+    });
+    document.getElementById('opacidad-guia').addEventListener('input', evento => {
+        if (capaImagenGuia) capaImagenGuia.setOpacity(Number(evento.target.value) / 100);
+    });
+
     map.pm.setLang('es');
     map.pm.addControls({ position: 'topleft', drawRectangle: false, drawPolygon: false, drawMarker: false, drawPolyline: false, drawCircle: false, drawCircleMarker: false, drawText: false, editMode: true, dragMode: false, cutPolygon: false, removalMode: true });
 
@@ -1218,7 +1574,6 @@ document.addEventListener("DOMContentLoaded", function() {
         const bounds = capaLayout.getBounds(); const center = bounds.getCenter();
         const latDiff = (bounds.getNorth() - bounds.getSouth()) * factor; const lngDiff = (bounds.getEast() - bounds.getWest()) * factor;
         capaLayout.setBounds(L.latLngBounds(L.latLng(center.lat - latDiff/2, center.lng - lngDiff/2), L.latLng(center.lat + latDiff/2, center.lng + lngDiff/2)));
-        estadoCambios.layout = capaLayout.getBounds(); 
         await validarYLimpiarFueraDeLayout('redimensionar');
     }
 
@@ -1358,6 +1713,8 @@ if (elementosFuera.length > 0) {
                 layer.nombre_propio = props.nombre_propio || "";
                 layer.descripcion = props.descripcion || "";
                 layer.estiloCustom = props.estilo_personalizado;
+                layer.on('pm:update', gestionarCambioCapa);
+                layer.on('pm:dragend', gestionarCambioCapa);
 
                 layer.on('click', function(e) {
                     abrirPopupUnico(layer, props, idElemento, e.latlng);
@@ -1389,7 +1746,7 @@ if (elementosFuera.length > 0) {
             if (((tipoFigura === 'Marker' || tipoFigura === 'CircleMarker') && (dbTipo.includes('point') || dbTipo.includes('punto'))) || 
                 ((tipoFigura === 'Line' || tipoFigura === 'Polyline') && (dbTipo.includes('line') || dbTipo.includes('línea'))) || 
                 ((tipoFigura === 'Polygon' || tipoFigura === 'Rectangle') && (dbTipo.includes('polygon') || dbTipo.includes('poligono')))) { 
-                opciones += `<option value="${s.id_simbologia}" data-cat="${s.categoria}" data-nom="${s.nombre_elemento}">${s.categoria} - ${s.nombre_elemento}</option>`; 
+                opciones += `<option value="${s.id_simbologia}" data-cat="${escaparHTML(s.categoria)}" data-nom="${escaparHTML(s.nombre_elemento)}">${escaparHTML(s.categoria)} - ${escaparHTML(s.nombre_elemento)}</option>`;
             }
         });
 
@@ -1439,6 +1796,7 @@ if (elementosFuera.length > 0) {
                         capaOriginal.setStyle({ color: '#000000', weight: 3, fillOpacity: 0.1, dashArray: '5, 5' }); 
                         capaOriginal.isComunidad = true; 
                         capaOriginal.on('pm:update', gestionarCambioCapa); 
+                        capaOriginal.on('pm:dragend', gestionarCambioCapa);
                         if (!(capaComunidad instanceof L.FeatureGroup)) { 
                             map.removeLayer(capaComunidad); 
                             capaComunidad = L.featureGroup([capaComunidad]).addTo(map); 
@@ -1457,6 +1815,7 @@ if (elementosFuera.length > 0) {
                 capaOriginal.feature = capaOriginal.feature || {}; 
                 capaOriginal.feature.geometry = geojson; 
                 capaOriginal.on('pm:update', gestionarCambioCapa); 
+                capaOriginal.on('pm:dragend', gestionarCambioCapa);
                 capaComunidad = capaOriginal; 
                 estadoCambios.comunidad = geojson; 
             } else {
@@ -1610,6 +1969,7 @@ if (elementosFuera.length > 0) {
             const nuevaCapa = e.layer; 
             nuevaCapa.isComunidad = true; 
             nuevaCapa.on('pm:update', gestionarCambioCapa); 
+            nuevaCapa.on('pm:dragend', gestionarCambioCapa);
             capaComunidad = nuevaCapa; 
             const polys = []; 
             nuevaCapa.eachLayer(l => { 
@@ -1801,7 +2161,7 @@ window.marcarPorCoordenadas = async function(idSimbologiaParam = null) {
             : null;
 
         const nombreSimbologia = simboloSeleccionado 
-            ? `${simboloSeleccionado.categoria} - ${simboloSeleccionado.nombre_elemento}` 
+            ? escaparHTML(`${simboloSeleccionado.categoria} - ${simboloSeleccionado.nombre_elemento}`)
             : 'Simbología Seleccionada';
 
         const { value: formValues } = await Swal.fire({
@@ -1850,12 +2210,17 @@ window.marcarPorCoordenadas = async function(idSimbologiaParam = null) {
                 const descripcion = document.getElementById('swal-input-desc').value.trim();
                 const id_simbologia = document.getElementById('swal-input-simbologia').value;
 
-                if (isNaN(lat) || isNaN(lng)) {
-                    Swal.showValidationMessage('Por favor ingresa valores numéricos válidos para latitud y longitud.');
+                if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+                    Swal.showValidationMessage('Ingresa una latitud entre -90 y 90 y una longitud entre -180 y 180.');
                     return false;
                 }
 
-                const latlng = L.latLng(lat);
+                if (!simboloSeleccionado) {
+                    Swal.showValidationMessage('No hay una simbología válida seleccionada para el punto.');
+                    return false;
+                }
+
+                const latlng = L.latLng(lat, lng);
                 if (typeof capaLayout !== 'undefined' && capaLayout) {
                     const bounds = capaLayout.getBounds();
                     if (!bounds.contains(latlng)) {
@@ -2024,6 +2389,12 @@ function validarBloqueoDeGuardado() {
             else if (estadoCambios.layout) {
                 let bounds = estadoCambios.layout;
                 bodyMapa.limites_layout = [[bounds.getSouthWest().lat, bounds.getSouthWest().lng], [bounds.getNorthEast().lat, bounds.getNorthEast().lng]];
+            }
+
+            if (estadoCambios.imagen === "ELIMINAR") bodyMapa.limites_imagen = null;
+            else if (estadoCambios.imagen) {
+                const bounds = estadoCambios.imagen;
+                bodyMapa.limites_imagen = [[bounds.getSouthWest().lat, bounds.getSouthWest().lng], [bounds.getNorthEast().lat, bounds.getNorthEast().lng]];
             }
 
             if (Object.keys(bodyMapa).length > 0) {

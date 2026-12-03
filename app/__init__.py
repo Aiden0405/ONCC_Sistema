@@ -1,16 +1,14 @@
-from collections import Counter
 from datetime import datetime
 import logging
 import os
 from logging.handlers import RotatingFileHandler
 
-from flask import Flask, render_template, session
+from flask import Flask, render_template
 from flask_login import LoginManager, login_required
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf import CSRFProtect
 from flask_mail import Mail 
-from sqlalchemy import or_
 
 from config import Config
 
@@ -28,18 +26,8 @@ def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
     app.config.setdefault('MAX_CONTENT_LENGTH', 10 * 1024 * 1024)
-
-    # 🌟 CONFIGURACIÓN CON MAILTRAP PARA DESARROLLO (SIN BLOQUEOS)
-    app.config['MAIL_SERVER'] = 'sandbox.smtp.mailtrap.io'
-    app.config['MAIL_PORT'] = 2525
-    app.config['MAIL_USE_TLS'] = True
-    app.config['MAIL_USE_SSL'] = False
-    
-    # Credenciales del Inbox de prueba. Se pueden sobrescribir mediante .env.
-    app.config['MAIL_USERNAME'] = os.environ.get('MAIL_USERNAME', 'e4f11f28a9ae86')
-    app.config['MAIL_PASSWORD'] = os.environ.get('MAIL_PASSWORD', '7b85444a15b2a5')
-    
-    app.config['MAIL_DEFAULT_SENDER'] = ('ONCC Sistema', 'soporte@oncc.gob.ve')
+    from app.utils.timezone import format_datetime_local
+    app.jinja_env.filters['local_datetime'] = format_datetime_local
 
     # Conectar BD, Login y el servicio de correos a la app
     db.init_app(app)
@@ -63,7 +51,11 @@ def create_app(config_class=Config):
 
     @login_manager.user_loader
     def load_user(user_id):
-        return Usuario.query.get(int(user_id))
+        try:
+            usuario = Usuario.query.get(int(user_id))
+            return usuario if usuario and usuario.estatus else None
+        except (TypeError, ValueError):
+            return None
 
     # ==============================================================
     # REGISTRO DE CONTROLADORES (Blueprints)
@@ -74,6 +66,7 @@ def create_app(config_class=Config):
     from app.blueprints.mapas import mapas_bp
     from app.blueprints.monitoreo import monitoreo_bp
     from app.blueprints.geografia import geografia_bp
+    from app.controllers.dashboard_controller import dashboard_bp
 
     app.register_blueprint(core_bp)
     app.register_blueprint(comunitario_bp)
@@ -81,6 +74,7 @@ def create_app(config_class=Config):
     app.register_blueprint(monitoreo_bp)
     app.register_blueprint(logistica_bp)
     app.register_blueprint(geografia_bp)
+    app.register_blueprint(dashboard_bp)
 
     with app.app_context():
         from app.models.actividad import Actividad  # noqa: F401
@@ -92,7 +86,6 @@ def create_app(config_class=Config):
         from app.models.esquema_activo import NivelActivo  # noqa: F401
         from app.models.esquema_activo import MunicipioActivo  # noqa: F401
         from app.models.esquema_activo import ParroquiaActiva  # noqa: F401
-        from app.models.esquema_activo import SensibilizacionActiva  # noqa: F401
         from app.models.divulgacion import Divulgacion  # noqa: F401
         from app.models.divulgacion import Publicacion  # noqa: F401
         from app.models.geomatica import MapaRiesgo  # noqa: F401
@@ -106,7 +99,9 @@ def create_app(config_class=Config):
         from app.models.visita_portal import VisitaPortal  # noqa: F401
         from app.models.password_reset import PasswordReset  # noqa: F401
         from app.models.usuario import Usuario  # noqa: F401
-        from app.models.role import Role, Permission, UserPermissionOverride  # noqa: F401
+        from app.models.role import (  # noqa: F401
+            ModuloPermiso, ModuloSistema, Permission, Role, UserPermissionOverride,
+        )
         from app.models.notificacion import Notificacion  # noqa: F401
 
     from app.blueprints.core.controllers.auth import login as core_login
@@ -152,6 +147,8 @@ def create_app(config_class=Config):
     from app.blueprints.logistica.controllers.inventario import acta_responsabilidad as logistica_acta_responsabilidad
     from app.blueprints.logistica.controllers.inventario import reporte_inventario as logistica_reporte_inventario
     from app.blueprints.logistica.controllers.inventario import reporte_movimientos as logistica_reporte_movimientos
+    from app.blueprints.logistica.controllers.inventario import estadistica_equipos as logistica_estadistica_equipos
+    from app.blueprints.logistica.controllers.inventario import estadistica_movimientos as logistica_estadistica_movimientos
 
     from app.blueprints.logistica.controllers.tecnicos_campo import tecnicos_campo_index as logistica_tecnicos_index
     from app.blueprints.logistica.controllers.tecnicos_campo import tecnicos_nuevo as logistica_tecnicos_nuevo
@@ -200,13 +197,6 @@ def create_app(config_class=Config):
     from app.blueprints.comunitario.controllers.formaciones import formaciones_index as comunitario_formaciones_index
     from app.blueprints.comunitario.controllers.formaciones import formacion_editar as formacion_editar
     from app.blueprints.comunitario.controllers.formaciones import formacion_eliminar as formacion_eliminar
-    from app.blueprints.comunitario.controllers.sensibilizaciones import sensibilizacion_editar as sensibilizacion_editar
-    from app.blueprints.comunitario.controllers.sensibilizaciones import sensibilizacion_eliminar as sensibilizacion_eliminar
-    from app.blueprints.comunitario.controllers.sensibilizaciones import sensibilizaciones_index as sensibilizacoiones_index
-    from app.blueprints.comunitario.controllers.sensibilizaciones import sensibilizacion_cambiar_estado
-    from app.blueprints.comunitario.controllers.sensibilizaciones import sensibilizaciones_index as comunitario_sensibilizaciones_index
-    from app.blueprints.comunitario.controllers.sensibilizaciones import sensibilizacion_cambiar_estado
-    from app.blueprints.comunitario.controllers.sensibilizaciones import sensibilizacion_editar as sensibilizacion_nuevo
     from app.blueprints.geografia.controllers.ubicaciones import obtener_estados as geografia_obtener_estados
     from app.blueprints.geografia.controllers.ubicaciones import obtener_municipios as geografia_obtener_municipios
     from app.blueprints.geografia.controllers.ubicaciones import obtener_parroquias as geografia_obtener_parroquias
@@ -217,7 +207,7 @@ def create_app(config_class=Config):
     app.add_url_rule('/servicios', endpoint='public.servicios', view_func=core_servicios)
     app.add_url_rule('/contacto', endpoint='public.contacto', view_func=core_contacto)
     app.add_url_rule('/auth/login', endpoint='auth.login', view_func=core_login, methods=['GET', 'POST'])
-    app.add_url_rule('/auth/logout', endpoint='auth.logout', view_func=core_logout)
+    app.add_url_rule('/auth/logout', endpoint='auth.logout', view_func=core_logout, methods=['POST'])
     app.add_url_rule('/auth/recuperar', endpoint='auth.recuperar_contrasena', view_func=core_recuperar, methods=['GET', 'POST'])
 
     from app.blueprints.core.controllers.auth import restablecer_contrasena as core_restablecer
@@ -225,10 +215,7 @@ def create_app(config_class=Config):
 
     app.add_url_rule('/formaciones', endpoint='formacion.index', view_func=comunitario_formaciones_index)
     app.add_url_rule('/formaciones/nuevo', endpoint='formacion.nuevo', view_func=formacion_nuevo, methods=['GET', 'POST'])
-    app.add_url_rule('/formaciones/<int:formacion_id>/estado', endpoint='formacion.cambiar_estado', view_func=formacion_cambiar_estado, methods=['POST'])
-    app.add_url_rule('/sensibilizaciones', endpoint='sensibilizacion.index', view_func=comunitario_sensibilizaciones_index)
-    app.add_url_rule('/sensibilizaciones/nuevo', endpoint='sensibilizacion.nuevo', view_func=sensibilizacion_nuevo, methods=['GET', 'POST'])
-    app.add_url_rule('/sensibilizaciones/<int:sensibilizacion_id>/estado', endpoint='sensibilizacion.cambiar_estado', view_func=sensibilizacion_cambiar_estado, methods=['POST'])
+    app.add_url_rule('/formaciones/<int:id_formacion>/estado', endpoint='formacion.cambiar_estado', view_func=formacion_cambiar_estado, methods=['POST'])
 
     app.add_url_rule('/admin/usuarios/', endpoint='usuario.index', view_func=core_usuario_index)
     app.add_url_rule('/admin/usuarios/nuevo', endpoint='usuario.nuevo', view_func=core_usuario_nuevo, methods=['GET', 'POST'])
@@ -275,6 +262,8 @@ def create_app(config_class=Config):
     app.add_url_rule('/inventario/equipos-json', endpoint='inventario.listar_equipos_json', view_func=logistica_listar_equipos_json, methods=['GET'])
     app.add_url_rule('/inventario/reporte', endpoint='inventario.reporte_inventario', view_func=logistica_reporte_inventario, methods=['GET'])
     app.add_url_rule('/inventario/reporte-movimientos', endpoint='inventario.reporte_movimientos', view_func=logistica_reporte_movimientos, methods=['GET'])
+    app.add_url_rule('/inventario/estadistica-equipos', endpoint='inventario.estadistica_equipos', view_func=logistica_estadistica_equipos, methods=['GET'])
+    app.add_url_rule('/inventario/estadistica-movimientos', endpoint='inventario.estadistica_movimientos', view_func=logistica_estadistica_movimientos, methods=['GET'])
     app.add_url_rule('/inventario/<int:equipo_id>/acta', endpoint='inventario.acta_responsabilidad', view_func=logistica_acta_responsabilidad, methods=['GET'])
     
     app.add_url_rule('/tecnicos-campo', endpoint='logistica.tecnicos_campo_index', view_func=logistica_tecnicos_index)
@@ -327,89 +316,6 @@ def create_app(config_class=Config):
         app_cli.register_cli_commands(app)
     except Exception:
         pass
-
-    # ==============================================================
-    # RUTA DEL DASHBOARD / MONITOREO GENERAL (CORREGIDA)
-    # ==============================================================
-    @app.route('/sistema')
-    @app.route('/dashboard')
-    @app.route('/monitoreo')
-    @login_required
-    def dashboard():
-        from app.models.actividad import Actividad
-        from app.models.divulgacion import Publicacion
-        from app.models.geomatica import MapaRiesgo
-        from app.models.inventario import InventarioEquipo
-        from app.models.esquema_activo import FormacionActiva, SensibilizacionActiva
-        from flask_login import current_user
-        from app.utils.authorization import is_superuser
-
-        alcance_global = is_superuser() or current_user.id_rol in (1, 2)
-        if alcance_global:
-            actividades_query = Actividad.query
-            publicaciones_query = Publicacion.query
-            formaciones_query = FormacionActiva.query
-            sensibilizaciones_query = SensibilizacionActiva.query
-            mapas_query = MapaRiesgo.query
-            inventario_query = InventarioEquipo.query
-        else:
-            usuario_id = current_user.id_usuario
-            actividades_query = Actividad.query.filter(Actividad.id_usuario == usuario_id)
-            publicaciones_query = Publicacion.query.filter(Publicacion.id_usuario == usuario_id)
-            actividad_ids = actividades_query.with_entities(Actividad.id_actividad).scalar_subquery()
-            formaciones_query = FormacionActiva.query.filter(FormacionActiva.id_actividad.in_(actividad_ids))
-            sensibilizaciones_query = SensibilizacionActiva.query.filter(SensibilizacionActiva.id_actividad.in_(actividad_ids))
-            mapas_query = MapaRiesgo.query.filter(MapaRiesgo.id_actividad.in_(actividad_ids))
-            # Inventario no tiene FK de propietario; solo se muestran equipos
-            # cuyo responsable coincide con el usuario conectado.
-            responsable = (current_user.nombre_usuario or '').strip()
-            inventario_query = InventarioEquipo.query.filter(
-                or_(
-                    InventarioEquipo.responsable.ilike(f'%{responsable}%'),
-                    InventarioEquipo.responsable.ilike(f'%{current_user.correo}%'),
-                )
-            )
-
-        actividades = actividades_query.order_by(
-            Actividad.fecha_actividad.desc(), Actividad.id_actividad.desc()
-        ).limit(5).all()
-        total_actividades = actividades_query.count()
-
-        mapa_estados = [
-            {'nombre': 'Lara', 'lat': 10.073, 'lng': -69.322, 'color': '#16a34a', 'conteo': 0},
-            {'nombre': 'Yaracuy', 'lat': 10.339, 'lng': -68.745, 'color': '#3b82f6', 'conteo': 0},
-            {'nombre': 'Falcón', 'lat': 11.062, 'lng': -69.681, 'color': '#f59e0b', 'conteo': 0},
-        ]
-
-        modulos_operativos = {
-            'inventario': inventario_query.count(),
-            'mapas': mapas_query.count(),
-            'actividades': total_actividades,
-            'divulgacion': publicaciones_query.count(),
-            'divulgacion_publicadas': publicaciones_query.filter_by(estado_publicacion='publicado').count(),
-            'divulgacion_borradores': publicaciones_query.filter_by(estado_publicacion='borrador').count(),
-            'comunidades': 0,
-            'formaciones': formaciones_query.count(),
-            'sensibilizaciones': sensibilizaciones_query.count(),
-        }
-
-        resumen = {
-            'inventario': modulos_operativos['inventario'],
-            'mapas': modulos_operativos['mapas'],
-            'formaciones': modulos_operativos['formaciones'],
-            'sensibilizaciones': modulos_operativos['sensibilizaciones'],
-            'divulgacion': modulos_operativos['divulgacion'],
-        }
-
-        return render_template(
-            'dashboard.html',
-            resumen=resumen,
-            comunidades=[],
-            actividades_recientes=actividades,
-            mapa_estados=mapa_estados,
-            modulos_operativos=modulos_operativos,
-            alcance_global=alcance_global,
-        )
 
     @app.template_filter('tiempo_atras')
     def tiempo_atras_filter(fecha):
@@ -471,10 +377,14 @@ def create_app(config_class=Config):
 
     @app.context_processor
     def inject_authorization_helpers():
-        from app.utils.authorization import has_permission, is_superuser
+        from flask_login import current_user
+        from app.utils.authorization import has_full_access_role, has_permission, is_superuser, is_superuser_role
         return dict(
+            has_full_access_role=lambda: has_full_access_role(current_user.rol),
             has_permission=has_permission,
             is_superuser=is_superuser,
+            is_system_superuser=lambda: is_superuser_role(current_user.rol),
+            is_system_superuser_role=is_superuser_role,
         )
 
     @app.route('/api/notificaciones/marcar-leidas', methods=['POST'])

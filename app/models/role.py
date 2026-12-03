@@ -77,6 +77,45 @@ class Role(db.Model):
         return f"<Role {self.nombre_rol}>"
 
 
+class ModuloSistema(db.Model):
+    __bind_key__ = 'seguridad'
+    __tablename__ = 'modulos_sistema'
+
+    id_modulo_sistema = db.Column(db.Integer, primary_key=True)
+    clave = db.Column(db.String(80), unique=True, nullable=False)
+    nombre = db.Column(db.String(100), unique=True, nullable=False)
+    descripcion = db.Column(db.Text, nullable=True)
+
+    permisos_rel = db.relationship(
+        'ModuloPermiso',
+        back_populates='modulo',
+        cascade='all, delete-orphan',
+    )
+
+    def __repr__(self):
+        return f"<ModuloSistema {self.nombre}>"
+
+
+class ModuloPermiso(db.Model):
+    __bind_key__ = 'seguridad'
+    __tablename__ = 'modulo_permiso'
+
+    id_modulo_sistema = db.Column(
+        db.Integer,
+        db.ForeignKey('modulos_sistema.id_modulo_sistema', ondelete='CASCADE'),
+        primary_key=True,
+    )
+    id_modulo = db.Column(
+        db.Integer,
+        db.ForeignKey('modulos.id_modulo', ondelete='CASCADE'),
+        primary_key=True,
+    )
+    accion = db.Column(db.String(60), nullable=False)
+
+    modulo = db.relationship('ModuloSistema', back_populates='permisos_rel')
+    permiso = db.relationship('Permission', back_populates='modulos_rel')
+
+
 class Permission(db.Model):
     __bind_key__ = 'seguridad'
     __tablename__ = 'modulos'
@@ -95,6 +134,11 @@ class Permission(db.Model):
         primaryjoin="Permission.id_modulo == foreign(remote(Permiso.id_modulo))",
         backref='permission_obj',
         cascade="all, delete-orphan"
+    )
+    modulos_rel = db.relationship(
+        'ModuloPermiso',
+        back_populates='permiso',
+        cascade='all, delete-orphan',
     )
 
     @property

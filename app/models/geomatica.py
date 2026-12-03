@@ -1,7 +1,6 @@
 from app import db
 from geoalchemy2 import Geometry
 from sqlalchemy.dialects.postgresql import JSONB
-from datetime import datetime
 from sqlalchemy import func, ForeignKeyConstraint, UniqueConstraint
 
 

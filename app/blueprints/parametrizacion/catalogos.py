@@ -1,8 +1,10 @@
+# app/blueprints/core/controllers/catalogos.py
 from flask import render_template, request, redirect, url_for, flash
 from flask_login import current_user, login_required
 from sqlalchemy import text
 from app import db
 from app.services.notificacion import ServicioNotificacion
+from app.services.bitacora_service import BitacoraService
 
 from app.models.esquema_activo import ComunidadActiva as Comunidad
 from app.models.esquema_activo import NivelActivo as Nivel
@@ -18,9 +20,15 @@ def catalogos_index():
     instituciones = Institucion.query.order_by(Institucion.id_institucion.asc()).all()
     niveles = Nivel.query.order_by(Nivel.id_nivel.asc()).all()
     
-    # Cargar las parroquias existentes en BD para el selector
+    # 🌟 Consulta ampliada para incluir Estado, Municipio y Parroquia en jerarquía formal
     parroquias = db.session.execute(
-        text("SELECT id_parroquia, nombre_parroquia FROM parroquia ORDER BY nombre_parroquia ASC;")
+        text("""
+            SELECT p.id_parroquia, p.nombre_parroquia, m.nombre_municipio, e.nombre_estado 
+            FROM parroquia p
+            JOIN municipio m ON p.id_municipio = m.id_municipio
+            JOIN estado e ON m.id_estado = e.id_estado
+            ORDER BY e.nombre_estado ASC, m.nombre_municipio ASC, p.nombre_parroquia ASC;
+        """)
     ).fetchall()
     
     return render_template(
@@ -59,6 +67,11 @@ def nueva_institucion():
             correo_electronico='contacto@oncc.gob.ve'
         )
         db.session.add(nueva_inst)
+        db.session.flush()
+        BitacoraService.registrar(
+            'parametrizacion', nueva_inst.id_institucion, 'Crear', 'Registrado',
+            current_user.nombre_usuario, 'Institución creada'
+        )
         db.session.commit()
         mensaje = f'Se registró la institución "{nombre}".'
         ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
@@ -83,6 +96,10 @@ def editar_institucion(id_inst):
 
     try:
         inst.nombre_institucion = nombre
+        BitacoraService.registrar(
+            'parametrizacion', inst.id_institucion, 'Modificar', 'Actualizado',
+            current_user.nombre_usuario, 'Institución actualizada'
+        )
         db.session.commit()
         mensaje = f'Se actualizó la institución "{nombre}".'
         ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
@@ -101,6 +118,10 @@ def eliminar_institucion(id_inst):
     inst = Institucion.query.get_or_404(id_inst)
     nombre_eliminado = inst.nombre_institucion
     try:
+        BitacoraService.registrar(
+            'parametrizacion', id_inst, 'Eliminar', None,
+            current_user.nombre_usuario, 'Institución eliminada'
+        )
         db.session.delete(inst)
         db.session.commit()
         mensaje = f'Se eliminó la institución "{nombre_eliminado}".'
@@ -136,6 +157,11 @@ def nueva_comunidad():
             id_parroquia=id_parroquia
         )
         db.session.add(com)
+        db.session.flush()
+        BitacoraService.registrar(
+            'parametrizacion', com.id_comunidad, 'Crear', 'Registrado',
+            current_user.nombre_usuario, 'Comunidad creada'
+        )
         db.session.commit()
         mensaje = f'Se registró la comunidad "{nombre}".'
         ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
@@ -160,6 +186,10 @@ def editar_comunidad(id_com):
 
     try:
         com.nombre_comunidad = nombre
+        BitacoraService.registrar(
+            'parametrizacion', com.id_comunidad, 'Modificar', 'Actualizado',
+            current_user.nombre_usuario, 'Comunidad actualizada'
+        )
         db.session.commit()
         mensaje = f'Se actualizó la comunidad "{nombre}".'
         ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
@@ -178,6 +208,10 @@ def eliminar_comunidad(id_com):
     com = Comunidad.query.get_or_404(id_com)
     nombre_eliminado = com.nombre_comunidad
     try:
+        BitacoraService.registrar(
+            'parametrizacion', id_com, 'Eliminar', None,
+            current_user.nombre_usuario, 'Comunidad eliminada'
+        )
         db.session.delete(com)
         db.session.commit()
         mensaje = f'Se eliminó la comunidad "{nombre_eliminado}".'
@@ -209,6 +243,11 @@ def nuevo_nivel():
             descripcion=descripcion
         )
         db.session.add(niv)
+        db.session.flush()
+        BitacoraService.registrar(
+            'parametrizacion', niv.id_nivel, 'Crear', 'Registrado',
+            current_user.nombre_usuario, 'Nivel creado'
+        )
         db.session.commit()
         mensaje = f'Se registró el nivel "{nombre}".'
         ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
@@ -236,6 +275,10 @@ def editar_nivel(id_niv):
         niv.nombre_nivel = nombre
         if descripcion:
             niv.descripcion = descripcion
+        BitacoraService.registrar(
+            'parametrizacion', niv.id_nivel, 'Modificar', 'Actualizado',
+            current_user.nombre_usuario, 'Nivel actualizado'
+        )
         db.session.commit()
         mensaje = f'Se actualizó el nivel "{nombre}".'
         ServicioNotificacion.notificar_por_permiso('gestionar_usuarios', mensaje, emisor_id=current_user.id_usuario)
@@ -254,6 +297,10 @@ def eliminar_nivel(id_niv):
     niv = Nivel.query.get_or_404(id_niv)
     nombre_eliminado = niv.nombre_nivel
     try:
+        BitacoraService.registrar(
+            'parametrizacion', id_niv, 'Eliminar', None,
+            current_user.nombre_usuario, 'Nivel eliminado'
+        )
         db.session.delete(niv)
         db.session.commit()
         mensaje = f'Se eliminó el nivel "{nombre_eliminado}".'

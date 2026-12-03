@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Acceso al Sistema - ONCC</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/oncc_favicon.svg') }}">
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -32,6 +33,12 @@
     <script src="https://www.google.com/recaptcha/api.js" async defer></script>
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        input[type="password"]::-ms-reveal,
+        input[type="password"]::-ms-clear {
+            display: none;
+        }
+    </style>
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 min-h-screen flex items-center justify-center font-sans transition-colors duration-300">
     
@@ -80,7 +87,10 @@
                 <label class="block text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2 ml-1">Contraseña</label>
                 <div class="relative">
                     <i data-lucide="lock" class="absolute left-3 top-3 w-5 h-5 text-gray-400"></i>
-                    {{ form.password(class_="block w-full pl-10 pr-4 py-3 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-transparent dark:text-white transition-all outline-none", placeholder="••••••••", maxlength="128", autocomplete="current-password") }}
+                    {{ form.password(id="login-password", class_="block w-full pl-10 pr-12 py-3 bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-600 rounded-xl focus:ring-2 focus:ring-green-500 focus:border-transparent dark:text-white transition-all outline-none", placeholder="••••••••", maxlength="128", autocomplete="current-password") }}
+                    <button type="button" data-password-toggle="login-password" aria-controls="login-password" aria-label="Mostrar contraseña" aria-pressed="false" class="hidden absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white">
+                        <i data-lucide="eye" class="w-5 h-5" aria-hidden="true"></i>
+                    </button>
                 </div>
                 {% if form.password.errors %}
                     <p class="mt-2 text-xs text-red-500">{{ form.password.errors[0] }}</p>
@@ -141,6 +151,33 @@
             }
             
             syncThemeUI();
+        });
+
+        const loginPasswordInput = document.getElementById('login-password');
+        const loginPasswordToggle = document.querySelector('[data-password-toggle="login-password"]');
+        const syncLoginPasswordToggle = () => {
+            loginPasswordToggle.classList.toggle('hidden', !loginPasswordInput.value);
+            if (!loginPasswordInput.value && loginPasswordInput.type === 'text') {
+                loginPasswordInput.type = 'password';
+                loginPasswordToggle.setAttribute('aria-pressed', 'false');
+                loginPasswordToggle.setAttribute('aria-label', 'Mostrar contraseña');
+                loginPasswordToggle.innerHTML = '<i data-lucide="eye" class="w-5 h-5" aria-hidden="true"></i>';
+                if (window.lucide) lucide.createIcons();
+            }
+        };
+        loginPasswordInput.addEventListener('input', syncLoginPasswordToggle);
+        syncLoginPasswordToggle();
+
+        document.querySelectorAll('[data-password-toggle]').forEach(button => {
+            button.addEventListener('click', () => {
+                const password = document.getElementById(button.dataset.passwordToggle);
+                const showing = password.type === 'password';
+                password.type = showing ? 'text' : 'password';
+                button.setAttribute('aria-pressed', String(showing));
+                button.setAttribute('aria-label', showing ? 'Ocultar contraseña' : 'Mostrar contraseña');
+                button.innerHTML = `<i data-lucide="${showing ? 'eye-off' : 'eye'}" class="w-5 h-5" aria-hidden="true"></i>`;
+                if (window.lucide) lucide.createIcons();
+            });
         });
 
         lucide.createIcons();

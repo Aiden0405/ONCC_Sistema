@@ -3,7 +3,6 @@ from flask import abort, redirect, url_for, flash, current_app
 from flask_login import current_user
 
 
-SUPERUSER_ROLE_IDS = (1, 2)
 PERMISSION_ALIASES = {
     'manage_users': 'gestionar_usuarios',
     'manage_roles': 'gestionar_usuarios',
@@ -39,26 +38,25 @@ PERMISSION_FALLBACKS = {
     'editar_sensibilizaciones': ('gestionar_sensibilizaciones',),
     'eliminar_sensibilizaciones': ('gestionar_sensibilizaciones',),
     'cambiar_estado_sensibilizaciones': ('gestionar_sensibilizaciones',),
-    'ver_divulgaciones': ('crear_divulgaciones', 'aprobar_divulgaciones'),
     'registrar_divulgaciones': ('crear_divulgaciones',),
     'editar_divulgaciones': ('crear_divulgaciones',),
     'eliminar_divulgaciones': ('crear_divulgaciones',),
     'ver_mapas_riesgo': ('gestionar_geomatica', 'ver_mapas'),
-    'registrar_mapas_riesgo': ('gestionar_geomatica',),
-    'editar_mapas_riesgo': ('gestionar_geomatica',),
-    'eliminar_mapas_riesgo': ('gestionar_geomatica',),
+    'registrar_mapas_riesgo': (),
+    'editar_mapas_riesgo': (),
+    'eliminar_mapas_riesgo': (),
     'ver_elementos_mapa': ('gestionar_geomatica',),
-    'registrar_elementos_mapa': ('gestionar_geomatica',),
-    'editar_elementos_mapa': ('gestionar_geomatica',),
-    'eliminar_elementos_mapa': ('gestionar_geomatica',),
+    'registrar_elementos_mapa': (),
+    'editar_elementos_mapa': (),
+    'eliminar_elementos_mapa': (),
     'ver_simbologia': ('gestionar_geomatica',),
-    'registrar_simbologia': ('gestionar_geomatica',),
-    'editar_simbologia': ('gestionar_geomatica',),
-    'eliminar_simbologia': ('gestionar_geomatica',),
+    'registrar_simbologia': (),
+    'editar_simbologia': (),
+    'eliminar_simbologia': (),
     'ver_mapas_climaticos': ('gestionar_geomatica', 'ver_mapas'),
-    'registrar_mapas_climaticos': ('gestionar_geomatica',),
-    'editar_mapas_climaticos': ('gestionar_geomatica',),
-    'eliminar_mapas_climaticos': ('gestionar_geomatica',),
+    'registrar_mapas_climaticos': (),
+    'editar_mapas_climaticos': (),
+    'eliminar_mapas_climaticos': (),
     'ver_inventario': ('gestionar_inventario',),
     'registrar_inventario': ('gestionar_inventario',),
     'editar_inventario': ('gestionar_inventario',),
@@ -105,12 +103,42 @@ def current_role_id(default=None):
         return default
 
 
-def is_superuser():
-    if current_role_id() in SUPERUSER_ROLE_IDS:
-        return True
+def is_superuser_role(role_name):
     configured_name = (current_app.config.get('SUPER_ROLE_NAME') or '').strip().lower()
-    current_name = (getattr(current_user, 'rol', '') or '').strip().lower()
-    return bool(configured_name and current_name == configured_name)
+    normalized_name = (role_name or '').strip().lower()
+    return normalized_name in {configured_name, 'superusuario', 'super usuario'}
+
+
+def has_full_access_role(role_name):
+    return is_superuser_role(role_name)
+
+
+def is_superuser():
+    return has_full_access_role(getattr(current_user, 'rol', ''))
+
+
+def _expand_permission_names(permission_names):
+    expanded = set(permission_names)
+    for permission_name, fallbacks in PERMISSION_FALLBACKS.items():
+        if expanded.intersection(fallbacks):
+            expanded.add(permission_name)
+    return expanded
+
+
+def usuario_gestionable(usuario):
+    if is_superuser():
+        return True
+    if is_superuser_role(usuario.rol):
+        return False
+
+    permisos_usuario = set(usuario.permission_names)
+    if usuario.role:
+        permisos_usuario.update(
+            permiso.nombre_modulo for permiso in usuario.role.permissions
+        )
+    return _expand_permission_names(permisos_usuario).issubset(
+        _expand_permission_names(current_permission_names())
+    )
 
 
 def current_permission_names():
@@ -134,7 +162,7 @@ def has_permission(permission_name):
     if not current_user.is_authenticated:
         return False
 
-    if is_superuser():
+    if has_full_access_role(getattr(current_user, 'rol', '')):
         return True
 
     permission_name = _normalize_permission_name(permission_name)
@@ -153,7 +181,7 @@ def verificar_permiso_dinamico(permission_name):
     if not current_user.is_authenticated:
         abort(403)
 
-    if is_superuser():
+    if has_full_access_role(getattr(current_user, 'rol', '')):
         return True
 
     if not has_permission(permission_name):
@@ -187,7 +215,7 @@ def role_required(*role_names):
                     return f(*args, **kwargs)
 
             # Sin permiso: redirigir sin flash (para evitar mensajes confusos).
-            return redirect(url_for('dashboard'))
+            return redirect(url_for('dashboard.index'))
 
         return wrapped
     return decorator
@@ -216,7 +244,7 @@ def permission_required(*permission_names):
                     return f(*args, **kwargs)
 
             flash('No tiene permisos suficientes para acceder a esta sección.', 'error')
-            return redirect(url_for('dashboard'))
+            return redirect(url_for('dashboard.index'))
 
         return wrapped
     return decorator

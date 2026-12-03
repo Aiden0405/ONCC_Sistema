@@ -1,7 +1,6 @@
 # Estructura del proyecto ONCC
 
-Este documento toma como fuente de verdad el export SQL del ERD entregado para revisión, que ahora vive en [database/sql.sql](database/sql.sql).
-El archivo [archive/20260607/oncc_schema.sql](archive/20260607/oncc_schema.sql) conserva la versión histórica del esquema para referencia, pero ya no forma parte de la base activa.
+Los cambios de esquema de la aplicación se gestionan mediante las migraciones versionadas de `migrations/versions/`. El archivo [archive/20260607/oncc_schema.sql](../archive/20260607/oncc_schema.sql) es una copia histórica, no una fuente activa. La carpeta `database/` contiene un respaldo; no lo uses como script de migración.
 
 ## Vista / UI
 
@@ -19,10 +18,10 @@ La lógica de negocio vive en `app/blueprints/`, `app/models/`, `app/services/`,
 
 ### Ubicación recomendada de archivos
 
-- `database/sql.sql`: esquema activo del proyecto.
+- `migrations/versions/`: cambios de esquema versionados.
 - `app/models/`: modelos ORM alineados con el esquema activo.
 - `app/blueprints/`: rutas y controladores por dominio.
-- `app/services/`: procesos reutilizables como sesión, notificación y auditoría.
+- `app/services/`: procesos reutilizables como sesión, notificación, auditoría e inventario.
 - `app/utils/`: utilidades comunes y decoradores.
 - `app/templates/`: HTML por módulo.
 - `app/static/`: CSS, JavaScript, imágenes y subidas.
@@ -32,7 +31,13 @@ La lógica de negocio vive en `app/blueprints/`, `app/models/`, `app/services/`,
 ### Servicios clave
 
 - `app/services/gestor_sesion.py`: encapsula el inicio y cierre de sesión con Flask-Login y la recuperación de contraseña.
+- `app/services/bitacora_service.py`: agrega eventos de auditoría a la sesión SQLAlchemy actual, sin confirmar por separado; los controladores y servicios registran el evento antes de confirmar el cambio de negocio.
+- `app/services/inventario_service.py`: valida y gestiona equipos y movimientos, incluida la bitácora de sus cambios.
 - `app/services/notificacion.py`: servicio de salida para publicar o disparar integraciones externas cuando una publicación pasa a estado publicado.
+
+La bitácora `BitacoraTransaccion` usa el bind `seguridad`, separado de la base de datos de negocio. Un `db.session.commit()` puede confirmar cambios en ambos binds, pero SQLAlchemy no garantiza que las confirmaciones de bases distintas sean atómicas: un fallo parcial puede dejar el cambio de negocio y su auditoría desincronizados. No se debe presentar la bitácora como inmutable ni como un registro exhaustivo; su cobertura depende de las operaciones instrumentadas.
+
+Actualmente no hay borrado automático ni una política de retención implementada. Por seguridad, los eventos existentes se conservan; antes de eliminar registros debe aprobarse una política institucional que defina plazos por categoría, respalde y archive los eventos y verifique la restauración. En particular, los fallos de autenticación pueden tener un plazo distinto al de cambios administrativos y de negocio.
 
 ### Dominios principales según la base de datos entregada
 
@@ -61,7 +66,6 @@ La lógica de negocio vive en `app/blueprints/`, `app/models/`, `app/services/`,
 - `app.models.actividad` -> `actividades` de compatibilidad
 - `app.models.geomatica` -> `mapas_registro` de compatibilidad
 - `app.models.inventario` -> `inventario_equipos` de compatibilidad
-- `app.models.reporte` -> `reportes_transaccionales` de compatibilidad
 - `app.models.visita_portal` -> `visitas_portal` de compatibilidad
 - `app.models.password_reset` -> `password_resets` de compatibilidad
 
@@ -71,7 +75,17 @@ La lógica de negocio vive en `app/blueprints/`, `app/models/`, `app/services/`,
 - Portal público: muestra solo publicaciones con estado `publicado`.
 - Flujo principal: borrador -> aprobado/publicado -> visible en portal.
 
-## Esquema PostgreSQL entregado
+### Reportes estadísticos
+
+Cada área presenta sus estadísticas junto a sus tareas y conserva el permiso de reporte del módulo:
+
+- Actividades: registros por tipo, mes y comunidad, con suma de población reportada.
+- Formación y sensibilización: registros por tipo, mes, destino y nivel, con suma de población reportada.
+- Divulgación: publicaciones por tipo, estado actual y mes de creación; incluye el contador mensual existente del portal.
+
+Las tres páginas aceptan período, muestran desgloses visuales y permiten descargar CSV. La población es una suma de participaciones, no un conteo de personas únicas. Las visitas del portal se registran por sesión/mes y no identifican una publicación vista ni visitantes únicos.
+
+## Esquema PostgreSQL histórico
 
 El archivo [archive/20260607/oncc_schema.sql](archive/20260607/oncc_schema.sql) queda solo como referencia histórica/legado.
 
@@ -96,12 +110,27 @@ Relaciones principales:
 - `roles`
 - `permiso`
 - `modulos`
+- `modulos_sistema`
+- `modulo_permiso`
 
 Relaciones principales:
 
 - `usuario.id_rol -> roles.id_rol`
 - `permiso.id_rol -> roles.id_rol`
 - `permiso.id_modulo -> modulos.id_modulo`
+- `modulo_permiso.id_modulo_sistema -> modulos_sistema.id_modulo_sistema`
+- `modulo_permiso.id_modulo -> modulos.id_modulo`
+
+### Reglas de autorización
+
+- `modulos_sistema` guarda los nombres funcionales (por ejemplo, Actividades o Usuarios); `modulos` guarda permisos/acciones (por ejemplo, `ver_usuarios` o `editar_usuarios`); `modulo_permiso` relaciona las acciones con su módulo.
+- La matriz de roles agrupa las acciones por módulo. Marcar una acción asocia el permiso al rol mediante `permiso`; las acciones internas requieren también la acción de lectura del módulo.
+- Los módulos y permisos integrados se enlazan al ejecutar `flask seed` después de aplicar las migraciones. Los códigos integrados no se pueden eliminar y no se permite borrar un módulo con permisos vinculados.
+- Registrar un módulo o permiso personalizado no crea una pantalla ni protege una ruta automáticamente; el controlador de esa operación debe comprobar explícitamente el permiso.
+- Los roles son configurables; su ID no representa jerarquía. Al asignar roles o gestionar cuentas se comparan los permisos efectivos y los del rol base; un operador solo puede modificar matrices de roles dentro de su ámbito y no puede otorgar permisos de rol o excepciones individuales que no posee.
+- El superusuario es el único que puede crear el rol Administrador y conserva su acceso estructural; sus permisos no se editan desde la matriz.
+- Las excepciones individuales no pueden habilitar permisos fuera de los del operador. Para permisos de módulos con matriz, las acciones internas requieren el permiso de lectura correspondiente.
+- En divulgación, los borradores solo los puede editar o eliminar su autor, salvo aprobación o superusuario. Publicar requiere permisos de aprobación y publicación; retirar contenido requiere permiso de despublicación.
 
 ### Auditoría y portal
 
@@ -193,16 +222,16 @@ El punto de compatibilidad más sensible sigue siendo geomática, porque el cód
 ## Base de datos
 
 El sistema ya está preparado para PostgreSQL desde `config.py`.
-Para trabajar con la base entregada, la variable `DB_ENGINE` debe apuntar a `postgresql` o definirse `DATABASE_URL` con la cadena completa.
+`config.py` construye la conexión con `DB_ENGINE`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` y `DB_NAME_SEGURIDAD`; no usa `DATABASE_URL`.
 SQLite queda solo como respaldo local para desarrollo rápido.
 
 Flujo recomendado:
 
 - instalar PostgreSQL
-- crear la base `oncc_sistema`
-- ejecutar `database/sql.sql`
-- actualizar `.env` con `DATABASE_URL` o `DB_ENGINE=postgresql`
-- correr `flask db upgrade` si las migraciones quedan alineadas
+- crear las bases de negocio y seguridad para el ambiente correspondiente
+- configurar `DB_ENGINE`, `DB_NAME`, `DB_NAME_SEGURIDAD`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` y `DB_PORT` en `.env`
+- ejecutar `flask db upgrade` para aplicar las migraciones versionadas
+- ejecutar el seed inicial si el ambiente lo requiere
 
 ## Nota práctica
 
