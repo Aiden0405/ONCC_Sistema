@@ -138,44 +138,55 @@ class FormacionActiva(db.Model):
 
 
 class SensibilizacionActiva(db.Model):
-    __tablename__ = 'sensibilizacion'
-    __table_args__ = {'extend_existing': True}
+    # La base de datos unificada guarda formaciones y sensibilizaciones en la
+    # misma tabla 'formacion'. Se reutiliza el Table de FormacionActiva para
+    # evitar declarar la tabla dos veces y mantener compatibilidad con el
+    # controlador de sensibilizaciones existente.
+    __table__ = FormacionActiva.__table__
 
-    id_sensibilizacion = db.Column('id_sensibilizacion', db.Integer, primary_key=True)
-    nombre_sensivilizacion = db.Column('nombre_sensibilizacion', db.Text, nullable=False)
-    id_actividad = db.Column(db.Integer, db.ForeignKey('actividad.id_actividad'), nullable=False, unique=True)
-    tipo_actividad = db.Column(db.String(50), nullable=False, default='SENSIBILIZACION')
-    id_nivel = db.Column(db.Integer, db.ForeignKey('nivel.id_nivel'), nullable=False)
-
-    # 🌟 Nombres de backref únicos para no colisionar con Actividad
     actividad = db.relationship(
-        'Actividad', 
-        foreign_keys=[id_actividad], 
-        backref=db.backref('sensibilizacion_activa_rel', uselist=False, cascade="all, delete-orphan")
+        'Actividad',
+        foreign_keys=[FormacionActiva.__table__.c.id_actividad],
+        backref=db.backref(
+            'sensibilizacion_activa_rel',
+            uselist=False,
+            overlaps='actividad,formacion_activa_rel',
+        ),
+        overlaps='formacion_activa_rel,actividad',
     )
 
     @property
+    def id_sensibilizacion(self):
+        return self.id_formacion
+
+    @id_sensibilizacion.setter
+    def id_sensibilizacion(self, value):
+        self.id_formacion = value
+
+    @property
     def id(self):
-        return self.id_sensibilizacion
+        return self.id_formacion
 
     @property
     def nombre_sensibilizacion(self):
-        return self.nombre_sensivilizacion
+        return self.nombre_formacion
 
     @nombre_sensibilizacion.setter
     def nombre_sensibilizacion(self, value):
-        self.nombre_sensivilizacion = value
-  
+        self.nombre_formacion = value
+
     @property
     def campana_real(self):
-        if "||" in self.nombre_sensibilizacion:
-            return self.nombre_sensibilizacion.split("||", 1)[0]
-        return self.nombre_sensibilizacion
+        nombre = self.nombre_formacion or ''
+        if "||" in nombre:
+            return nombre.split("||", 1)[0]
+        return nombre
 
     @property
     def facilitador_real(self):
-        if "||" in self.nombre_sensibilizacion:
-            return self.nombre_sensibilizacion.split("||", 1)[1]
+        nombre = self.nombre_formacion or ''
+        if "||" in nombre:
+            return nombre.split("||", 1)[1]
         return "No asignado"
 
     @classmethod
@@ -190,12 +201,12 @@ class SensibilizacionActiva(db.Model):
             & (Actividad.tipo_actividad == 'SENSIBILIZACION')
         ).join(
             ComunidadActiva, Actividad.id_comunidad == ComunidadActiva.id_comunidad
-        ).order_by(cls.id_sensibilizacion.desc()).all()
+        ).order_by(cls.id_formacion.desc()).all()
 
         sensibilizaciones_procesadas = []
         for sensibilizacion, actividad, comunidad in historial:
             sensibilizaciones_procesadas.append({
-                'id_sensibilizacion': sensibilizacion.id_sensibilizacion,
+                'id_sensibilizacion': sensibilizacion.id_formacion,
                 'campana': sensibilizacion.campana_real,
                 'facilitador': sensibilizacion.facilitador_real,
                 'nombre_comunidad': comunidad.nombre_comunidad,

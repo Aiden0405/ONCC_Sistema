@@ -7,6 +7,7 @@ from werkzeug.utils import secure_filename
 from app import db
 from app.models.clima import MapaClimatico, RegistroClimatico
 from app.services.notificacion import ServicioNotificacion
+from app.services.bitacora_service import BitacoraService
 from sqlalchemy.exc import SQLAlchemyError
 from app.utils.authorization import verificar_permiso_dinamico
 from app.services.reportes import respuesta_csv
@@ -58,6 +59,15 @@ def procesar_mapa_climatico():
         )
         
         db.session.add(nuevo_mapa)
+        db.session.flush()
+        BitacoraService.registrar(
+            'climaticos', nuevo_mapa.id_mapa_climatico, 'Crear', 'Registrado',
+            current_user.nombre_usuario, 'Mapa climático creado'
+        )
+        BitacoraService.registrar(
+            'climaticos', nuevo_mapa.id_mapa_climatico, 'CargarArchivo', None,
+            current_user.nombre_usuario, 'Archivo cartográfico cargado'
+        )
         db.session.commit()
         mensaje = 'Se registró un nuevo mapa climático.'
         ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
@@ -120,6 +130,10 @@ def actualizar_mapa_climatico(mapa_id):
         mapa.descripcion = data.get('descripcion', mapa.descripcion)
         # Añade aquí los demás campos requeridos de tu modelo
         
+        BitacoraService.registrar(
+            'climaticos', mapa.id_mapa_climatico, 'Modificar', 'Actualizado',
+            current_user.nombre_usuario, 'Metadatos del mapa climático actualizados'
+        )
         db.session.commit()
         mensaje = f'Se actualizó el mapa climático #{mapa_id}.'
         ServicioNotificacion.notificar_por_permiso('gestionar_geomatica', mensaje, emisor_id=current_user.id_usuario)
@@ -136,6 +150,10 @@ def eliminar_mapa_climatico(mapa_id):
     try:
         ruta_fisica = os.path.join(current_app.root_path, 'static', mapa.url_mapa)
         
+        BitacoraService.registrar(
+            'climaticos', mapa.id_mapa_climatico, 'Eliminar', None,
+            current_user.nombre_usuario, 'Mapa climático eliminado'
+        )
         db.session.delete(mapa)
         db.session.commit()
         mensaje = f'Se eliminó el mapa climático #{mapa_id}.'
@@ -150,7 +168,9 @@ def eliminar_mapa_climatico(mapa_id):
     except Exception as e:
         db.session.rollback()
         return jsonify({'status': 'error', 'message': str(e)}), 500
+@login_required
 def registrar_mes_climatico():
+  verificar_permiso_dinamico('registrar_mapas_climaticos')
   try:
     # 1. Extracción y validación de parámetros principales
     id_equipo = request.form.get('id_equipo', type=int)
@@ -307,6 +327,11 @@ def registrar_mes_climatico():
         )
         db.session.add(nuevo_registro)
 
+    BitacoraService.registrar(
+        'climaticos', id_equipo, 'GuardarPeriodo', f'{anio}-{mes:02}',
+        current_user.nombre_usuario,
+        f'Datos climáticos del período registrados o actualizados ({total_dias} días)'
+    )
     db.session.commit()
     return jsonify({
         'status': 'success',
@@ -526,6 +551,7 @@ def registrar_mes_climatico():
 # 1. READ (Cargar / Consultar datos guardados de un mes)
 @login_required
 def cargar_mes_climatico():
+  verificar_permiso_dinamico('ver_mapas_climaticos')
   id_equipo = request.args.get('id_equipo', type=int)
   anio = request.args.get('anio', type=int)
   mes = request.args.get('mes', type=int)
@@ -568,6 +594,7 @@ def cargar_mes_climatico():
 # 2. UPDATE (Actualizar registros existentes de un mes)
 @login_required
 def actualizar_mes_climatico():
+    verificar_permiso_dinamico('editar_mapas_climaticos')
     try:
         id_equipo = request.form.get('id_equipo', type=int)
         anio = request.form.get('anio', type=int)
@@ -578,6 +605,7 @@ def actualizar_mes_climatico():
 
         _, total_dias = calendar.monthrange(anio, mes)
 
+        registros_actualizados = 0
         for dia in range(1, total_dias + 1):
             temp = request.form.get(f'temp_{dia}', type=float)
             prec = request.form.get(f'prec_{dia}', type=float)
@@ -595,7 +623,14 @@ def actualizar_mes_climatico():
                 registro.precipitaciones = prec
                 registro.vientos = viento
                 registro.humedad = hum
+                registros_actualizados += 1
 
+        if registros_actualizados:
+            BitacoraService.registrar(
+                'climaticos', id_equipo, 'ActualizarPeriodo',
+                f'{anio}-{mes:02}', current_user.nombre_usuario,
+                f'Datos climáticos del período actualizados ({registros_actualizados} registros)'
+            )
         db.session.commit()
         return jsonify({'status': 'success', 'message': 'Registros actualizados correctamente.'}), 200
 
@@ -607,6 +642,7 @@ def actualizar_mes_climatico():
 # 3. DELETE (Eliminar todo el mes registrado de un equipo)
 @login_required
 def eliminar_mes_climatico():
+    verificar_permiso_dinamico('eliminar_mapas_climaticos')
     try:
         id_equipo = request.values.get('id_equipo', type=int)
         anio = request.values.get('anio', type=int)
@@ -615,11 +651,19 @@ def eliminar_mes_climatico():
         if not all([id_equipo, anio, mes]):
             return jsonify({'status': 'error', 'message': 'Faltan parámetros para eliminar.'}), 400
 
-        borrados = RegistroClimatico.query.filter(
+        registros_periodo = RegistroClimatico.query.filter(
             RegistroClimatico.id_equipo == id_equipo,
             db.extract('year', RegistroClimatico.fecha_registro) == anio,
             db.extract('month', RegistroClimatico.fecha_registro) == mes
-        ).delete(synchronize_session=False)
+        )
+        borrados = registros_periodo.count()
+        if borrados:
+            BitacoraService.registrar(
+                'climaticos', id_equipo, 'EliminarPeriodo',
+                f'{anio}-{mes:02}', current_user.nombre_usuario,
+                f'Datos climáticos del período eliminados ({borrados} registros)'
+            )
+        registros_periodo.delete(synchronize_session=False)
 
         db.session.commit()
         return jsonify({'status': 'success', 'message': f'Se eliminaron {borrados} registros del mes.'}), 200

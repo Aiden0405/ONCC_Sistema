@@ -1,4 +1,8 @@
 {% extends 'base.html' %}
+{% set puede_registrar_mapas_riesgo = has_permission('registrar_mapas_riesgo') or is_superuser() %}
+{% set puede_editar_mapas_riesgo = has_permission('editar_mapas_riesgo') or is_superuser() %}
+{% set puede_eliminar_mapas_riesgo = has_permission('eliminar_mapas_riesgo') or is_superuser() %}
+{% set puede_ver_elementos_mapa = has_permission('ver_elementos_mapa') or is_superuser() %}
 {% block title %}Mapas de Riesgo - Administrar{% endblock %}
 
 {% block content %}
@@ -8,10 +12,12 @@
             <h1 class="text-2xl font-bold dark:text-white text-gray-800">Panel de Mapas de Riesgo</h1>
             <p class="text-sm dark:text-gray-400 text-gray-500">Gestione, filtre y actualice las capas geográficas de riesgo registradas en el sistema.</p>
         </div>
-        {% if current_user.id_rol|int in (1, 2) or current_user.has_permission('reportes_mapas_riesgo') or current_user.rol == config.SUPER_ROLE_NAME %}<a href="{{ url_for('mapas.reporte_mapas_riesgo') }}" class="inline-flex items-center justify-center px-3 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-100 text-sm font-medium"><i data-lucide="download" class="mr-1 w-4 h-4"></i> Reporte</a>{% endif %}
+        {% if has_permission('reportes_mapas_riesgo') or is_superuser() %}<a href="{{ url_for('mapas.reporte_mapas_riesgo') }}" class="inline-flex items-center justify-center px-3 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-100 text-sm font-medium"><i data-lucide="download" class="mr-1 w-4 h-4"></i> Reporte</a>{% endif %}
+        {% if puede_registrar_mapas_riesgo %}
         <a href="{{ url_for('geomatica.carga_ssbc') }}" class="inline-flex items-center justify-center px-4 py-2 bg-green-600 text-white rounded-md shadow-sm hover:bg-green-700 transition-colors text-sm font-medium">
-            <i data-lucide="map" class="w-4 h-4 mr-2"></i> Registrar Nuevo Mapa
+            <i data-lucide="map" class="w-4 h-4 mr-2"></i>Crear Mapa
         </a>
+        {% endif %}
     </div>
     
     <div class="max-w-64rem mx-auto bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-6">
@@ -55,7 +61,7 @@
     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden relative">
         <div class="px-6 py-4 border-b border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
-                <h3 class="text-sm font-bold uppercase tracking-wide text-green-700 dark:text-green-400">Directorio de Capas</h3>
+                <h3 class="text-sm font-bold uppercase tracking-wide text-green-700 dark:text-green-400">Directorio de Mapas</h3>
                 <span id="contadorRegistros" class="text-xs text-gray-500 mt-1">0 registro(s)</span>
             </div>
             <div class="relative w-full sm:w-72">
@@ -92,6 +98,9 @@
     let columnaOrden = 'fecha_creacion';
     let ordenAscendente = false; 
     const csrfToken = "{{ csrf_token() }}";
+    const puedeEditarMapaRiesgo = {{ puede_editar_mapas_riesgo|tojson }};
+    const puedeEliminarMapaRiesgo = {{ puede_eliminar_mapas_riesgo|tojson }};
+    const puedeVerElementosMapa = {{ puede_ver_elementos_mapa|tojson }};
 
     const escapeHTML = str => {
         if (!str) return '';
@@ -136,21 +145,56 @@
         if (filtrados.length === 0) return tbody.innerHTML = `<tr><td colspan="5" class="px-6 py-8 text-center text-gray-500">Sin resultados.</td></tr>`;
 
         filtrados.forEach(mapa => {
-            const btnCenter = mapa.tipo_archivo === 'Imagen' 
-                ? `<button onclick="verImagenMapa(${mapa.id}, '${escapeHTML(mapa.nombre).replace(/'/g, "\\'")}')" class="text-green-600 hover:text-green-900" title="Ver"><i data-lucide="image" class="w-4 h-4 inline"></i></button>`
-                : `<a href="/geomatica/dibujar/${mapa.id}" class="text-green-600 hover:text-green-900" title="Editar"><i data-lucide="map" class="w-4 h-4 inline"></i></a>`;
-            
+            const btnDigitalizar = puedeVerElementosMapa ? `<a
+    href="/geomatica/dibujar/${mapa.id}"
+    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors shadow-sm cursor-pointer"
+    title="Digitalizar o editar el mapa">
+    <i data-lucide="map" class="w-3.5 h-3.5 text-indigo-600"></i>
+    <span>Digitalizar</span>
+</a>` : '';
+            const btnVerImagen = mapa.tipo_archivo === 'Imagen' ? `<button
+    type="button"
+    data-id="${mapa.id}"
+    data-nombre="${escapeHTML(mapa.nombre || '')}"
+    onclick="prepararVerImagen(this)"
+    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shadow-sm cursor-pointer"
+    title="Ver imagen base">
+    <i data-lucide="image" class="w-3.5 h-3.5 text-emerald-600"></i>
+    <span>Ver imagen</span>
+</button>` : '';
+            const btnCenter = `${btnDigitalizar}${btnVerImagen}`;
+            const btnEditar = puedeEditarMapaRiesgo ? `<button
+    type="button"
+    data-id="${mapa.id}"
+    data-nombre="${escapeHTML(mapa.nombre || '')}"
+    data-descripcion="${escapeHTML(mapa.descripcion || '')}"
+    onclick="prepararEdicionMapa(this)"
+    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-yellow-700 bg-yellow-50 hover:bg-yellow-100 border border-yellow-200 rounded-lg transition-colors shadow-sm"
+    title="Editar Información">
+    <i data-lucide="edit" class="w-3.5 h-3.5 text-yellow-600"></i>
+    <span>Editar</span>
+</button>` : '';
+            const btnEliminar = puedeEliminarMapaRiesgo ? `<button
+    type="button"
+    onclick="eliminarMapa('${mapa.id}')"
+    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors shadow-sm"
+    title="Eliminar Mapa">
+    <i data-lucide="trash-2" class="w-3.5 h-3.5 text-red-600"></i>
+    <span>Eliminar</span>
+</button>` : '';
             tbody.innerHTML += `
                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/50">
                     <td class="px-6 py-4 flex flex-col font-medium"><span>${escapeHTML(mapa.nombre)}</span><span class="text-[10px] text-gray-400 truncate w-48">${escapeHTML(mapa.descripcion)}</span></td>
                     <td class="px-6 py-4">${escapeHTML(mapa.comunidad)}</td>
-                    <td class="px-6 py-4"><span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">${mapa.tipo_archivo}</span></td>
+                    <td class="px-6 py-4"><span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">${escapeHTML(mapa.tipo_archivo)}</span></td>
                     <td class="px-6 py-4 text-xs">${mapa.fecha_creacion ? new Date(mapa.fecha_creacion).toLocaleString() : 'N/A'}</td>
-                    <td class="px-6 py-4 text-right space-x-2">
-                        <button onclick="editarMetadatosMapa(${mapa.id}, '${escapeHTML(mapa.nombre).replace(/'/g, "\\'")}', '${escapeHTML(mapa.descripcion).replace(/'/g, "\\'")}')" class="text-yellow-600 hover:text-yellow-900" title="Editar Info"><i data-lucide="edit" class="w-4 h-4 inline"></i></button>
-                        ${btnCenter}
-                        <button onclick="eliminarMapa(${mapa.id})" class="text-red-600 hover:text-red-900" title="Eliminar"><i data-lucide="trash-2" class="w-4 h-4 inline"></i></button>
-                    </td>
+                <td class="px-6 py-4 text-right space-x-2 whitespace-nowrap">
+                    ${btnEditar}
+
+                    ${btnCenter}
+
+                    ${btnEliminar}
+                </td>
                 </tr>
             `;
         });
@@ -159,18 +203,31 @@
 
     function verImagenMapa(id, nombre) {
         Swal.fire({ title: 'Cargando...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-        fetch(`/geomatica/mapas/${id}`).then(res => res.json()).then(data => {
-            if(data.ruta_imagen_mapa) Swal.fire({ title: nombre, imageUrl: `/static/${data.ruta_imagen_mapa}`, width: 'auto', confirmButtonColor: '#16a34a', customClass: { image: 'rounded-lg' } });
-            else Swal.fire('Error', 'Imagen no encontrada.', 'error');
-        });
+        fetch(`/geomatica/mapas/${id}`)
+            .then(res => {
+                if (!res.ok) throw new Error('No se pudo consultar el mapa.');
+                return res.json();
+            })
+            .then(data => {
+                if (data.imagen_guia_no_disponible) {
+                    throw new Error('El archivo de imagen no está disponible en el servidor. Vuelve a cargarlo desde el editor.');
+                }
+                if (!data.ruta_imagen_mapa) throw new Error('Imagen no encontrada.');
+                Swal.fire({ title: nombre, imageUrl: data.ruta_imagen_mapa, width: 'auto', confirmButtonColor: '#16a34a', customClass: { image: 'rounded-lg' } });
+            })
+            .catch(error => Swal.fire('Error', error.message, 'error'));
+    }
+
+    function prepararVerImagen(btn) {
+        verImagenMapa(btn.dataset.id, btn.dataset.nombre);
     }
 
     async function editarMetadatosMapa(id, nombre, desc) {
         const { value: form } = await Swal.fire({
             title: 'Editar Mapa',
             html: `<div class="text-left space-y-4">
-                    <div><label class="block text-xs uppercase text-gray-600">Nombre</label><input id="swal-nm" class="w-full mt-1 p-2 border rounded-md" value="${nombre}"></div>
-                    <div><label class="block text-xs uppercase text-gray-600">Descripción</label><textarea id="swal-ds" class="w-full mt-1 p-2 border rounded-md">${desc}</textarea></div>
+                    <div><label class="block text-xs uppercase text-gray-600">Nombre</label><input id="swal-nm" class="w-full mt-1 p-2 border rounded-md" value="${escapeHTML(nombre)}"></div>
+                    <div><label class="block text-xs uppercase text-gray-600">Descripción</label><textarea id="swal-ds" class="w-full mt-1 p-2 border rounded-md">${escapeHTML(desc)}</textarea></div>
                    </div>`,
             showCancelButton: true, confirmButtonText: 'Guardar', confirmButtonColor: '#16a34a',
             preConfirm: () => {
@@ -199,17 +256,34 @@
     document.addEventListener('DOMContentLoaded', () => { cargarTablaMapas(); cargarEstados(); });
 
     // Funciones de Geografía simplificadas para brevedad y limpieza
-    const llenarSelect = (id, data, textDefault) => {
-        const select = document.getElementById(id);
-        if(!select) return;
-        select.innerHTML = `<option value="">${textDefault}</option>`;
-        data.forEach(item => select.innerHTML += `<option value="${item.id||item.id_estado||item.id_municipio||item.id_parroquia||item.id_comunidad}">${escapeHTML(item.nombre||item.nombre_estado||item.nombre_municipio||item.nombre_parroquia||item.nombre_comunidad)}</option>`);
-        select.disabled = false;
-    };
+const llenarSelect = (id, data, textDefault) => {
+    const select = document.getElementById(id);
+    if(!select) return;
 
+    let options = `<option value="">${textDefault}</option>`;
+    
+    data.forEach(item => {
+        // Busca primero 'id_municipio' si el select es 'municipio', etc.
+        const value = item.id ?? item[`id_${id}`] ?? item.id_comunidad ?? item.id_parroquia ?? item.id_municipio ?? item.id_estado;
+        const text = item.nombre ?? item[`nombre_${id}`] ?? item.nombre_comunidad ?? item.nombre_parroquia ?? item.nombre_municipio ?? item.nombre_estado;
+
+        options += `<option value="${value}">${escapeHTML(text)}</option>`;
+    });
+
+    select.innerHTML = options;
+    select.disabled = false;
+};
     function cargarEstados() { fetch('/api/geografia/estados').then(res => res.json()).then(data => llenarSelect('estado', data, 'Todos los Estados')); }
     function alCambiarEstado(id) { if(id) fetch(`/api/geografia/municipios/${id}`).then(res => res.json()).then(data => llenarSelect('municipio', data, 'Todos los Municipios')); else ['municipio','parroquia','comunidad'].forEach(i => document.getElementById(i).disabled = true); }
     function alCambiarMunicipio(id) { if(id) fetch(`/api/geografia/parroquias/${id}`).then(res => res.json()).then(data => llenarSelect('parroquia', data, 'Todas las Parroquias')); else ['parroquia','comunidad'].forEach(i => document.getElementById(i).disabled = true); }
     function alCambiarParroquia(id) { if(id) fetch(`/api/geografia/comunidades/${id}`).then(res => res.json()).then(data => llenarSelect('comunidad', data, 'Todas las Comunidades')); else document.getElementById('comunidad').disabled = true; }
+    function prepararEdicionMapa(btn) {
+        const id = btn.dataset.id;
+        const nombre = btn.dataset.nombre;
+        const descripcion = btn.dataset.descripcion;
+        
+        // Llama a tu función original pasando los datos limpios
+        editarMetadatosMapa(id, nombre, descripcion);
+    }
 </script>
 {% endblock %}
