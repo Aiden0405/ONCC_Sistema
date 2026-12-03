@@ -99,12 +99,7 @@ def estadistica_tecnicos():
     if ids:
         id_list = [int(x) for x in ids.split(',') if x.strip().isdigit()]
         if id_list:
-<<<<<<< Updated upstream
-            tecnicos = [t for t in tecnicos if t['id_usuario'] in id_list]
-    buf = TecnicoService.generar_estadistica_tecnicos_pdf(tecnicos)
-=======
             tecnicos = [tecnico for tecnico in tecnicos if tecnico['id_usuario'] in id_list]
     buf = TecnicoService.generar_reporte_pdf(tecnicos)
->>>>>>> Stashed changes
     return Response(buf, mimetype='application/pdf',
                     headers={'Content-Disposition': 'inline; filename=estadistica_tecnicos.pdf'})

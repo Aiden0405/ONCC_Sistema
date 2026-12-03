@@ -154,6 +154,10 @@
 
                 <!-- Botones Finales -->
                 <div class="flex items-center gap-2 h-10">
+                    <a href="{{ url_for('geomatica.imprimir_mapa', mapa_id=mapa.id_mapa_riesgo) }}" target="_blank" id="btn-imprimir-mapa" class="h-full flex justify-center bg-slate-700 hover:bg-slate-800 text-white transition-colors rounded-md text-sm font-medium px-4 shadow-sm items-center space-x-2" title="Abrir vista de impresión">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>Imprimir</span>
+                    </a>
                     <button id="btn-guardar" class="h-full flex justify-center bg-blue-600 hover:bg-blue-700 text-white transition-colors rounded-md text-sm font-medium px-4 shadow-sm items-center space-x-2">
                         <i data-lucide="save" class="w-4 h-4"></i>
                         <span>Guardar</span>

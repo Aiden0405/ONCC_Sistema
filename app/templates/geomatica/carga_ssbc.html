@@ -51,7 +51,7 @@
         <!-- Filtra solo 'Mapa de Riesgo' Y que NO tenga un mapa asignado previa o actualmente -->
         {% if (act.tipo_actividad|lower == 'mapa de riesgo' or act.tipo_actividad|lower == 'mapa_riesgo') and not act.mapa_asignado and not act.asignada %}
             <option value="{{ act.id_actividad }}" class="text-gray-800 dark:text-white dark:bg-gray-700 font-medium">
-                ID: {{ act.id_actividad }} | Planificada: {{ act.fecha_actividad }}
+                ID: {{ act.id_actividad }} | {{ act.fecha_actividad }} | {{ act.descripcion or (act.comunidad.nombre_comunidad if act.comunidad else 'Mapa de Riesgo') }}
             </option>
         {% endif %}
     {% endfor %}

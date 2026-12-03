@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Imprimir Mapa Climático - {{ nombre_estado }}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @page {
+            size: landscape;
+            margin: 10mm;
+        }
+        @media print {
+            .no-print { display: none !important; }
+            body { background: #fff !important; }
+            .hoja-impresion { box-shadow: none !important; border: none !important; padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 p-4 md:p-6">
+    <div class="no-print max-w-6xl mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-lg shadow-sm border border-gray-200">
+        <div class="text-sm text-gray-600">
+            Vista de impresión — Mapa Climático <span class="font-semibold text-gray-900">{{ mapa.tipo_de_mapa|upper }} ({{ nombre_estado }})</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <a href="{{ url_for('mapas.mapas_climaticos_index') }}" class="px-3 py-1.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md">
+                Volver
+            </a>
+            <button type="button" onclick="window.print()" class="px-4 py-1.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-sm">
+                Imprimir / Guardar PDF
+            </button>
+        </div>
+    </div>
+
+    <div class="hoja-impresion max-w-6xl mx-auto bg-white p-6 rounded-xl shadow-sm border border-gray-200 space-y-4">
+        <header class="flex flex-wrap items-start justify-between gap-4 border-b-2 border-blue-600 pb-3">
+            <div>
+                <p class="text-[11px] font-bold uppercase tracking-widest text-blue-700">Observatorio Nacional contra la Crisis Climática (ONCC)</p>
+                <h1 class="text-xl font-bold text-gray-900">Mapa Climático Temático: {{ mapa.tipo_de_mapa|upper }}</h1>
+                <p class="text-xs text-gray-600 mt-0.5">Entidad Federal: {{ nombre_estado }}</p>
+            </div>
+            <div class="text-right text-xs text-gray-600 space-y-0.5">
+                <p><strong>ID Mapa:</strong> #{{ mapa.id_mapa_climatico }}</p>
+                <p><strong>Fecha de creación:</strong> {{ mapa.fecha_creacion }}</p>
+                <p><strong>Fecha de impresión:</strong> {{ fecha_impresion }}</p>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-12 gap-4 items-start">
+            <div class="col-span-12 {% if registros %}lg:col-span-8{% endif %} flex justify-center bg-gray-50 border border-gray-200 rounded-lg p-2">
+                <img src="{{ url_for('static', filename=mapa.url_mapa) }}" alt="Mapa Climático {{ mapa.tipo_de_mapa }}" class="max-h-[450px] w-auto object-contain rounded">
+            </div>
+
+            {% if registros %}
+            <aside class="col-span-12 lg:col-span-4 border border-gray-200 rounded-lg p-3 bg-gray-50 space-y-3">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-blue-800 border-b border-gray-200 pb-1.5">
+                    Resumen de Registros ({{ resumen.total }})
+                </h2>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <div class="bg-white p-2 rounded border border-gray-200">
+                        <span class="text-gray-500 block">Temp. Promedio</span>
+                        <strong class="text-sm text-gray-900">{{ "%.2f"|format(resumen.temp_prom) }} °C</strong>
+                    </div>
+                    <div class="bg-white p-2 rounded border border-gray-200">
+                        <span class="text-gray-500 block">Precip. Acumulada</span>
+                        <strong class="text-sm text-gray-900">{{ "%.2f"|format(resumen.prec_total) }} mm</strong>
+                    </div>
+                    <div class="bg-white p-2 rounded border border-gray-200">
+                        <span class="text-gray-500 block">Viento Promedio</span>
+                        <strong class="text-sm text-gray-900">{{ "%.2f"|format(resumen.viento_prom) }} km/h</strong>
+                    </div>
+                    <div class="bg-white p-2 rounded border border-gray-200">
+                        <span class="text-gray-500 block">Humedad Promedio</span>
+                        <strong class="text-sm text-gray-900">{{ "%.1f"|format(resumen.hum_prom) }} %</strong>
+                    </div>
+                </div>
+                <div class="max-h-[250px] overflow-y-auto border border-gray-200 rounded bg-white">
+                    <table class="w-full text-[11px] text-left">
+                        <thead class="bg-gray-100 text-gray-600 uppercase">
+                            <tr>
+                                <th class="px-2 py-1">Fecha</th>
+                                <th class="px-2 py-1">T(°C)</th>
+                                <th class="px-2 py-1">P(mm)</th>
+                                <th class="px-2 py-1">H(%)</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            {% for reg in registros[:12] %}
+                            <tr>
+                                <td class="px-2 py-1">{{ reg.fecha_registro }}</td>
+                                <td class="px-2 py-1">{{ "%.1f"|format(reg.temperatura) }}</td>
+                                <td class="px-2 py-1">{{ "%.1f"|format(reg.precipitaciones) }}</td>
+                                <td class="px-2 py-1">{{ "%.0f"|format(reg.humedad) }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </aside>
+            {% endif %}
+        </div>
+
+        <footer class="pt-2 border-t border-gray-200 flex justify-between text-[11px] text-gray-500">
+            <span>Cartografía Climática — ONCC</span>
+            <span>Orientación recomendada: Horizontal (Landscape)</span>
+        </footer>
+    </div>
+</body>
+</html>

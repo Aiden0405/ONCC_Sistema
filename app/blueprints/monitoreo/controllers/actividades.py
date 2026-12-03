@@ -275,7 +275,7 @@ def nueva():
             poblacion = int(request.form.get('poblacion', 0) or 0)
             if poblacion < 0 or poblacion > 100000000:
                 raise ValueError('La población debe ser un número entre 0 y 100000000.')
-            if area not in {'MONITOREO', 'FORMACION', 'SENSIBILIZACION'}:
+            if area not in {'MAPA_RIESGO', 'MONITOREO', 'FORMACION', 'SENSIBILIZACION'}:
                 raise ValueError('El área seleccionada no es válida.')
             if estado_operativo not in ESTADOS_ACTIVIDAD:
                 raise ValueError('El estado operativo seleccionado no es válido.')
@@ -385,7 +385,7 @@ def editar(actividad_id):
                 fecha_actividad = datetime.strptime(fecha_str, '%Y-%m-%d').date()
 
                 area_nueva = request.form.get('area', 'MONITOREO').strip()
-                if area_nueva not in {'MONITOREO', 'FORMACION', 'SENSIBILIZACION'}:
+                if area_nueva not in {'MAPA_RIESGO', 'MONITOREO', 'FORMACION', 'SENSIBILIZACION'}:
                     raise ValueError('El área seleccionada no es válida.')
 
                 if (

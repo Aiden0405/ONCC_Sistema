@@ -8,9 +8,10 @@ from app import db
 from app.models.clima import MapaClimatico, RegistroClimatico
 from app.services.notificacion import ServicioNotificacion
 from app.services.bitacora_service import BitacoraService
+from sqlalchemy import func, text
 from sqlalchemy.exc import SQLAlchemyError
 from app.utils.authorization import verificar_permiso_dinamico
-from app.services.reportes import respuesta_csv
+from app.services.reportes import respuesta_csv, respuesta_pdf_tabla
 
 # Extensiones exclusivas para mapas climáticos (imágenes)
 EXTENSIONES_MAPAS_CLIMATICOS = {'png', 'jpg', 'jpeg', 'svg', 'webp'}
@@ -22,6 +23,38 @@ def archivo_permitido(filename, extensiones_validas):
 def mapas_climaticos_index():
     verificar_permiso_dinamico('ver_mapas_climaticos')
     return render_template('mapas/climaticos.html')
+
+
+@login_required
+def imprimir_mapa_climatico(mapa_id):
+    verificar_permiso_dinamico('ver_mapas_climaticos')
+    mapa = MapaClimatico.query.get_or_404(mapa_id)
+    estados_map = _obtener_mapa_estados()
+    nombre_estado = estados_map.get(mapa.id_estado, f"Estado #{mapa.id_estado}")
+
+    registros = RegistroClimatico.query.filter_by(
+        id_mapa_climatico=mapa.id_mapa_climatico
+    ).order_by(RegistroClimatico.fecha_registro.desc()).limit(31).all()
+
+    resumen = None
+    if registros:
+        total = len(registros)
+        resumen = {
+            'total': total,
+            'temp_prom': sum(r.temperatura for r in registros) / total,
+            'prec_total': sum(r.precipitaciones for r in registros),
+            'viento_prom': sum(r.vientos for r in registros) / total,
+            'hum_prom': sum(r.humedad for r in registros) / total,
+        }
+
+    return render_template(
+        'mapas/imprimir_climatico.html',
+        mapa=mapa,
+        nombre_estado=nombre_estado,
+        registros=registros,
+        resumen=resumen,
+        fecha_impresion=datetime.now().strftime('%d/%m/%Y %H:%M'),
+    )
 
 @login_required
 def procesar_mapa_climatico():
@@ -106,18 +139,96 @@ def listar_mapas_climaticos():
     return jsonify(resultados), 200
 
 
+def _obtener_mapa_estados():
+    try:
+        filas = db.session.execute(text("SELECT id_estado, nombre_estado FROM estado")).fetchall()
+        return {row[0]: row[1] for row in filas}
+    except Exception:
+        return {}
+
+
 @login_required
 def reporte_mapas_climaticos():
     verificar_permiso_dinamico('reportes_mapas_climaticos')
-    mapas = MapaClimatico.query.order_by(MapaClimatico.fecha_creacion.desc()).all()
-    filas = [
-        (mapa.id_mapa_climatico, mapa.id_estado, mapa.tipo_de_mapa, mapa.url_mapa, mapa.fecha_creacion)
-        for mapa in mapas
-    ]
-    return respuesta_csv(
-        'reporte_mapas_climaticos.csv',
-        ('ID', 'Estado', 'Tipo de mapa', 'Archivo / URL', 'Fecha de creación'),
+    formato = (request.args.get('formato') or 'pdf').strip().lower()
+    estado_id = request.args.get('estado', type=int)
+    busqueda = (request.args.get('q') or '').strip().lower()
+
+    query = MapaClimatico.query
+    if estado_id:
+        query = query.filter(MapaClimatico.id_estado == estado_id)
+    mapas = query.order_by(MapaClimatico.fecha_creacion.desc()).all()
+
+    if busqueda:
+        mapas = [
+            m for m in mapas
+            if busqueda in (m.tipo_de_mapa or '').lower()
+            or busqueda in (m.url_mapa or '').lower()
+        ]
+
+    estados_map = _obtener_mapa_estados()
+    stats_rows = db.session.query(
+        RegistroClimatico.id_mapa_climatico,
+        func.count(RegistroClimatico.id_registro),
+        func.avg(RegistroClimatico.temperatura),
+        func.avg(RegistroClimatico.precipitaciones),
+        func.avg(RegistroClimatico.humedad),
+    ).group_by(RegistroClimatico.id_mapa_climatico).all()
+    stats_por_mapa = {
+        row[0]: {
+            'total': row[1] or 0,
+            'temp': row[2],
+            'prec': row[3],
+            'hum': row[4],
+        }
+        for row in stats_rows if row[0] is not None
+    }
+
+    encabezados = (
+        'ID',
+        'Estado',
+        'Variable / Tipo',
+        'Archivo Origen',
+        'Registros',
+        'Prom. Temp / Precip / Hum',
+        'Fecha Creación',
+    )
+    filas = []
+    for mapa in mapas:
+        nombre_estado = estados_map.get(mapa.id_estado, f"Estado #{mapa.id_estado}")
+        archivo_nombre = (mapa.url_mapa or '').split('/')[-1] or 'N/D'
+        st = stats_por_mapa.get(mapa.id_mapa_climatico, {})
+        total_reg = st.get('total', 0)
+        if total_reg > 0:
+            prom_txt = (
+                f"{st['temp']:.1f} °C | {st['prec']:.1f} mm | {st['hum']:.0f}%"
+            )
+        else:
+            prom_txt = 'Sin registros asociados'
+        fecha_txt = mapa.fecha_creacion.isoformat() if mapa.fecha_creacion else 'N/D'
+        filas.append((
+            mapa.id_mapa_climatico,
+            nombre_estado,
+            (mapa.tipo_de_mapa or '').upper(),
+            archivo_nombre,
+            total_reg,
+            prom_txt,
+            fecha_txt,
+        ))
+
+    if formato == 'csv':
+        return respuesta_csv('reporte_mapas_climaticos.csv', encabezados, filas)
+
+    usuario = getattr(current_user, 'correo', None) or getattr(current_user, 'nombre_usuario', '')
+    return respuesta_pdf_tabla(
+        'reporte_mapas_climaticos.pdf',
+        'Reporte Consolidado de Mapas Climáticos',
+        encabezados,
         filas,
+        anchos_columnas=[35, 110, 95, 165, 60, 150, 95],
+        usuario=usuario,
+        subtitulo_extra=f"Filtro texto: {busqueda}" if busqueda else '',
+        color_acento='#2563eb',
     )
 @login_required
 def actualizar_mapa_climatico(mapa_id):

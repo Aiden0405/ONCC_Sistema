@@ -11,7 +11,15 @@
             <h1 class="text-2xl font-bold text-gray-800 dark:text-white">Mapas Climáticos Temáticos</h1>
             <p class="text-sm text-gray-500 dark:text-gray-400">Procesamiento de isoyetas, isotermas e inyección de datos SSBC.</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+            {% if current_user.id_rol|int in (1, 2) or current_user.has_permission('reportes_mapas_climaticos') or current_user.rol == config.SUPER_ROLE_NAME %}
+            <button type="button" onclick="descargarReporteClimatico('pdf')" class="inline-flex items-center px-3 py-2 bg-red-50 text-red-700 border border-red-200 rounded-md hover:bg-red-100 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800 transition-colors text-sm font-medium">
+                <i data-lucide="file-text" class="w-4 h-4 mr-1.5"></i> Reporte PDF
+            </button>
+            <button type="button" onclick="descargarReporteClimatico('csv')" class="inline-flex items-center px-3 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-100 transition-colors text-sm font-medium">
+                <i data-lucide="download" class="w-4 h-4 mr-1.5"></i> CSV
+            </button>
+            {% endif %}
             <button onclick="abrirModalCarga()" class="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-md shadow-sm hover:bg-blue-700 transition-colors text-sm font-medium">
                 <i data-lucide="upload-cloud" class="w-4 h-4 mr-2"></i> Crear Mapa Climática
             </button>
@@ -304,6 +312,18 @@ function generarTablaDias(datosExistentes = {}) {
         }
     }
 
+    function descargarReporteClimatico(formato) {
+        const params = new URLSearchParams();
+        params.append('formato', formato);
+        const estadoId = document.getElementById('filtro_estado')?.value;
+        if (estadoId) params.append('estado', estadoId);
+        const busq = document.getElementById('buscadorClima')?.value?.trim();
+        if (busq) params.append('q', busq);
+        const url = `{{ url_for('mapas.reporte_mapas_climaticos') }}?${params.toString()}`;
+        if (formato === 'pdf') window.open(url, '_blank');
+        else window.location.href = url;
+    }
+
     function aplicarFiltrosClimaticos() {
         const estado_id = document.getElementById('filtro_estado').value;
         const url = estado_id ? `/mapas-climaticos/lista?estado=${estado_id}` : '/mapas-climaticos/lista';
@@ -340,9 +360,12 @@ function generarTablaDias(datosExistentes = {}) {
                         <button onclick="abrirModalRegistrarDatos(${idMapa}, '${mapa.tipo_de_mapa}')" class="text-green-600 hover:text-green-900 dark:text-green-400 dark:hover:text-green-300" title="Gestionar Datos Climáticos del Mes">
                             <i data-lucide="file-plus" class="w-4 h-4 inline"></i>
                         </button>
-                        <button onclick="verImagenClimatica('${mapa.url_mapa}')" class="text-blue-600 hover:text-blue-900" title="Ver Mapa">
+                        <button onclick="verImagenClimatica('${mapa.url_mapa}', ${idMapa})" class="text-blue-600 hover:text-blue-900" title="Ver Mapa">
                             <i data-lucide="image" class="w-4 h-4 inline"></i>
                         </button>
+                        <a href="/mapas-climaticos/${idMapa}/imprimir" target="_blank" class="text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white" title="Imprimir Mapa Climático">
+                            <i data-lucide="printer" class="w-4 h-4 inline"></i>
+                        </a>
                         <button onclick="eliminarMapaClimatico(${idMapa})" class="text-red-600 hover:text-red-900" title="Eliminar">
                             <i data-lucide="trash-2" class="w-4 h-4 inline"></i>
                         </button>
@@ -570,13 +593,21 @@ async function guardarDatosClimaticos(e) {
         }
     }
 
-    function verImagenClimatica(url) {
+    function verImagenClimatica(url, idMapa = null) {
         Swal.fire({
             imageUrl: `/static/${url}`,
             imageAlt: 'Mapa Climático',
             width: '80%',
             confirmButtonColor: '#2563eb',
+            confirmButtonText: 'Cerrar',
+            showDenyButton: Boolean(idMapa),
+            denyButtonText: 'Imprimir Mapa',
+            denyButtonColor: '#334155',
             customClass: { image: 'rounded-lg shadow-md' }
+        }).then((result) => {
+            if (result.isDenied && idMapa) {
+                window.open(`/mapas-climaticos/${idMapa}/imprimir`, '_blank');
+            }
         });
     }
 
