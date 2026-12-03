@@ -4,7 +4,7 @@ from app.utils.validation import (
     normalize_text,
     parse_positive_int,
     validate_email,
-    validate_new_password,
+    validate_password,
     validate_person_text,
 )
 
@@ -26,19 +26,19 @@ def test_cp_uni_val_01_normalizar_y_sanitizar_texto_persona():
 
 def test_cp_uni_val_02_politica_contrasena_robusta():
     """CP-UNI-VAL-02: Valida longitud mínima, ausencia de espacios, complejidad y entropía de contraseña."""
-    assert validate_new_password("ClaveSegura2026*") == "ClaveSegura2026*"
+    assert validate_password("ClaveSegura2026*") == "ClaveSegura2026*"
 
     with pytest.raises(ValueError, match="entre 12 y 128 caracteres"):
-        validate_new_password("Corta1A*")
+        validate_password("Corta1A*")
 
     with pytest.raises(ValueError, match="no puede contener espacios"):
-        validate_new_password("Clave Segura2026*")
+        validate_password("Clave Segura2026*")
 
     with pytest.raises(ValueError, match="un carácter especial"):
-        validate_new_password("ClaveSegura20260")
+        validate_password("ClaveSegura20260")
 
     with pytest.raises(ValueError, match="demasiado fácil de adivinar"):
-        validate_new_password("Aa1!Aa1!Aa1!")
+        validate_password("Aa1!Aa1!Aa1!")
 
 
 def test_cp_uni_val_03_validar_correo_y_entero_positivo():

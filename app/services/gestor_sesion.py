@@ -8,7 +8,7 @@ from app import db
 from app.models.usuario import Usuario
 from app.models.password_reset import PasswordReset
 from app.services.bitacora_service import BitacoraService
-from app.utils.validation import validate_new_password
+from app.utils.validation import validate_password
 
 
 class GestorSesion:
@@ -47,7 +47,7 @@ class GestorSesion:
 
     def confirmar_restauracion(self, token: str, nueva_password: str):
         try:
-            validate_new_password(nueva_password)
+            validate_password(nueva_password)
         except ValueError:
             return False
         if not isinstance(token, str) or not token:

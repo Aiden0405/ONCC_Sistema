@@ -96,7 +96,7 @@ def password_policy(form, field):
 
 def strong_password_policy(form, field):
     try:
-        validate_new_password(field.data)
+        validate_password(field.data)
     except ValueError as error:
         raise ValidationError(str(error))
 

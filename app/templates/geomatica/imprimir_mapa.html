@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Imprimir Mapa de Riesgo - {{ mapa.nombre }}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        @page {
+            size: landscape;
+            margin: 10mm;
+        }
+        @media print {
+            .no-print { display: none !important; }
+            body { background: #fff !important; }
+            .hoja-impresion { box-shadow: none !important; border: none !important; padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+        }
+        #mapa-impresion {
+            width: 100%;
+            height: 440px;
+            border: 1px solid #cbd5e1;
+            border-radius: 0.5rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 p-4 md:p-6">
+    <div class="no-print max-w-6xl mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-lg shadow-sm border border-gray-200">
+        <div class="text-sm text-gray-600">
+            Vista de impresión cartográfica — <span class="font-semibold text-gray-900">{{ mapa.nombre }}</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <a href="{{ url_for('geomatica.dibujar_mapa', mapa_id=mapa.id_mapa_riesgo) }}" class="px-3 py-1.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md">
+                Abrir Editor
+            </a>
+            <button type="button" onclick="window.print()" class="px-4 py-1.5 text-sm font-semibold text-white bg-green-600 hover:bg-green-700 rounded-md shadow-sm">
+                Imprimir / Guardar PDF
+            </button>
+        </div>
+    </div>
+
+    <div class="hoja-impresion max-w-6xl mx-auto bg-white p-6 rounded-xl shadow-sm border border-gray-200 space-y-4">
+        <header class="flex flex-wrap items-start justify-between gap-4 border-b-2 border-green-600 pb-3">
+            <div>
+                <p class="text-[11px] font-bold uppercase tracking-widest text-green-700">Observatorio Nacional contra la Crisis Climática (ONCC)</p>
+                <h1 class="text-xl font-bold text-gray-900">Mapa de Riesgo y Vulnerabilidad: {{ mapa.nombre }}</h1>
+                {% if mapa.descripcion %}
+                <p class="text-xs text-gray-600 mt-0.5">{{ mapa.descripcion }}</p>
+                {% endif %}
+            </div>
+            <div class="text-right text-xs text-gray-600 space-y-0.5">
+                <p><strong>ID Mapa:</strong> #{{ mapa.id_mapa_riesgo }}</p>
+                <p><strong>Comunidad:</strong> {{ comunidad.nombre_comunidad if comunidad else 'No especificada' }}</p>
+                <p><strong>Actividad:</strong> #{{ mapa.id_actividad }}{% if actividad and actividad.fecha_actividad %} ({{ actividad.fecha_actividad }}){% endif %}</p>
+                <p><strong>Fecha de impresión:</strong> {{ fecha_impresion }}</p>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-12 gap-4 items-start">
+            <div class="col-span-12 lg:col-span-8">
+                {% if ruta_imagen and not poligonal_geojson and not elementos %}
+                    <img src="{{ ruta_imagen }}" alt="{{ mapa.nombre }}" class="w-full max-h-[440px] object-contain border border-gray-300 rounded-lg bg-gray-50">
+                {% else %}
+                    <div id="mapa-impresion"></div>
+                {% endif %}
+            </div>
+
+            <aside class="col-span-12 lg:col-span-4 border border-gray-200 rounded-lg p-3 bg-gray-50 space-y-2">
+                <div class="flex items-center justify-between border-b border-gray-200 pb-1.5">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-gray-700">Leyenda de Elementos</h2>
+                    <span class="text-xs font-semibold text-green-700">{{ elementos|length }} elemento(s)</span>
+                </div>
+                {% if elementos %}
+                <ul class="divide-y divide-gray-200 text-xs max-h-[390px] overflow-y-auto">
+                    {% for el in elementos %}
+                    <li class="py-1.5 flex items-start justify-between gap-2">
+                        <div>
+                            <p class="font-semibold text-gray-800">{{ el.nombre }}</p>
+                            <p class="text-[11px] text-gray-500">{{ el.categoria }} · {{ el.simbolo }}</p>
+                            {% if el.descripcion %}<p class="text-[11px] text-gray-600 italic">{{ el.descripcion }}</p>{% endif %}
+                        </div>
+                        <span class="px-1.5 py-0.5 text-[10px] rounded bg-white border border-gray-300 text-gray-700 shrink-0">{{ el.tipo_geometria }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p class="text-xs text-gray-500 italic py-4 text-center">Sin elementos vectoriales digitalizados.</p>
+                {% endif %}
+            </aside>
+        </div>
+
+        <footer class="pt-2 border-t border-gray-200 flex justify-between text-[11px] text-gray-500">
+            <span>Sistema de Información Geográfica — ONCC</span>
+            <span>Orientación recomendada: Horizontal (Landscape)</span>
+        </footer>
+    </div>
+
+    <script>
+        const contenedorMapa = document.getElementById('mapa-impresion');
+        if (contenedorMapa) {
+            const map = L.map('mapa-impresion', { zoomControl: true }).setView([10.0678, -69.3467], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap'
+            }).addTo(map);
+
+            const grupo = L.featureGroup().addTo(map);
+            const poligonal = {{ poligonal_geojson | tojson }};
+            if (poligonal) {
+                L.geoJSON(poligonal, {
+                    style: { color: '#16a34a', weight: 2.5, fillOpacity: 0.12 }
+                }).addTo(grupo);
+            }
+
+            const elementos = {{ elementos | tojson }};
+            elementos.forEach(el => {
+                if (!el.geojson) return;
+                const color = (el.estilo && el.estilo.color) ? el.estilo.color : '#dc2626';
+                L.geoJSON(el.geojson, {
+                    style: { color: color, weight: 2.5, fillOpacity: (el.estilo && el.estilo.fillOpacity) ?? 0.35 },
+                    pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+                        radius: 6, color: color, fillColor: color, fillOpacity: 0.85, weight: 2
+                    })
+                }).bindPopup(`<strong>${el.nombre}</strong><br>${el.categoria}`).addTo(grupo);
+            });
+
+            if (grupo.getLayers().length > 0) {
+                map.fitBounds(grupo.getBounds(), { padding: [25, 25] });
+            }
+            window.addEventListener('beforeprint', () => {
+                setTimeout(() => map.invalidateSize(), 100);
+            });
+        }
+    </script>
+</body>
+</html>

@@ -20,7 +20,7 @@ from app.models.esquema_activo import ComunidadActiva, ParroquiaActiva, Municipi
 from app.services.notificacion import ServicioNotificacion
 from app.services.bitacora_service import BitacoraService
 from app.utils.authorization import verificar_permiso_dinamico
-from app.services.reportes import respuesta_csv
+from app.services.reportes import respuesta_csv, respuesta_pdf_tabla
 
 # VALIDACIÓN SEPARADA POR TIPO DE MÓDULO
 EXTENSIONES_MAPAS = {'png', 'jpg', 'jpeg', 'webp', 'kml', 'geojson'}
@@ -298,22 +298,100 @@ def mapas_riesgo_index():
     return render_template('geomatica/mapa_riesgo.html')
 
 
+def _consultar_mapas_riesgo_filtrados(estado_id=None, municipio_id=None, parroquia_id=None, comunidad_id=None, busqueda=''):
+    query = db.session.query(MapaRiesgo, Actividad, ComunidadActiva, MunicipioActivo).outerjoin(
+        Actividad,
+        (MapaRiesgo.id_actividad == Actividad.id_actividad)
+        & (MapaRiesgo.tipo_actividad == Actividad.tipo_actividad),
+    ).outerjoin(
+        ComunidadActiva, Actividad.id_comunidad == ComunidadActiva.id_comunidad
+    ).outerjoin(
+        ParroquiaActiva, ComunidadActiva.id_parroquia == ParroquiaActiva.id_parroquia
+    ).outerjoin(
+        MunicipioActivo, ParroquiaActiva.id_municipio == MunicipioActivo.id_municipio
+    )
+
+    if comunidad_id:
+        query = query.filter(ComunidadActiva.id_comunidad == comunidad_id)
+    elif parroquia_id:
+        query = query.filter(ParroquiaActiva.id_parroquia == parroquia_id)
+    elif municipio_id:
+        query = query.filter(MunicipioActivo.id_municipio == municipio_id)
+    elif estado_id:
+        query = query.filter(MunicipioActivo.id_estado == estado_id)
+
+    resultados = query.order_by(MapaRiesgo.fecha_creacion.desc()).all()
+    if busqueda:
+        q_lower = busqueda.lower()
+        resultados = [
+            item for item in resultados
+            if q_lower in (item[0].nombre or '').lower()
+            or q_lower in (item[2].nombre_comunidad if item[2] else '').lower()
+            or q_lower in (str(item[0].fecha_creacion) if item[0].fecha_creacion else '').lower()
+        ]
+    return resultados
+
+
 @login_required
 def reporte_mapas_riesgo():
     verificar_permiso_dinamico('reportes_mapas_riesgo')
-    mapas = MapaRiesgo.query.order_by(MapaRiesgo.fecha_creacion.desc()).all()
-    filas = [
-        (
-            mapa.id_mapa_riesgo, mapa.nombre, mapa.fecha_creacion,
-            mapa.id_actividad, mapa.tipo_actividad,
-            len(mapa.elementos), mapa.ruta_imagen_mapa or '', mapa.ruta_kml or '',
-        )
-        for mapa in mapas
-    ]
-    return respuesta_csv(
-        'reporte_mapas_riesgo.csv',
-        ('ID', 'Nombre', 'Fecha', 'Actividad', 'Tipo de actividad', 'Elementos', 'Imagen', 'KML'),
+    formato = (request.args.get('formato') or 'pdf').strip().lower()
+    estado_id = request.args.get('estado', type=int)
+    municipio_id = request.args.get('municipio', type=int)
+    parroquia_id = request.args.get('parroquia', type=int)
+    comunidad_id = request.args.get('comunidad', type=int)
+    busqueda = (request.args.get('q') or '').strip()
+
+    resultados = _consultar_mapas_riesgo_filtrados(
+        estado_id=estado_id,
+        municipio_id=municipio_id,
+        parroquia_id=parroquia_id,
+        comunidad_id=comunidad_id,
+        busqueda=busqueda,
+    )
+
+    encabezados = (
+        'ID',
+        'Nombre de Capa',
+        'Comunidad / Municipio',
+        'Actividad Vinculada',
+        'Tipo de Archivo',
+        'Elementos',
+        'Fecha Creación',
+    )
+    filas = []
+    for mapa, actividad, comunidad, municipio in resultados:
+        ubicacion = comunidad.nombre_comunidad if comunidad else 'Sin comunidad'
+        if municipio and municipio.nombre_municipio:
+            ubicacion = f"{ubicacion} ({municipio.nombre_municipio})"
+        act_txt = f"#{mapa.id_actividad}"
+        if actividad and actividad.fecha_actividad:
+            act_txt = f"#{mapa.id_actividad} ({actividad.fecha_actividad})"
+        tipo_archivo = 'KML' if mapa.ruta_kml else ('Imagen' if mapa.ruta_imagen_mapa else 'Digitalizado')
+        fecha_txt = mapa.fecha_creacion.strftime('%Y-%m-%d %H:%M') if mapa.fecha_creacion else 'N/D'
+        filas.append((
+            mapa.id_mapa_riesgo,
+            mapa.nombre,
+            ubicacion,
+            act_txt,
+            tipo_archivo,
+            len(mapa.elementos),
+            fecha_txt,
+        ))
+
+    if formato == 'csv':
+        return respuesta_csv('reporte_mapas_riesgo.csv', encabezados, filas)
+
+    usuario = getattr(current_user, 'correo', None) or getattr(current_user, 'nombre_usuario', '')
+    return respuesta_pdf_tabla(
+        'reporte_mapas_riesgo.pdf',
+        'Reporte Consolidado de Mapas de Riesgo',
+        encabezados,
         filas,
+        anchos_columnas=[35, 165, 165, 105, 75, 60, 110],
+        usuario=usuario,
+        subtitulo_extra=f"Filtro texto: {busqueda}" if busqueda else '',
+        color_acento='#16a34a',
     )
 
 
@@ -341,10 +419,15 @@ def vista_carga_ssbc():
     # Consulta optimizada: Trae únicamente las actividades de tipo MAPA_RIESGO
     # que NO tienen un registro correspondiente en la tabla MapaRiesgo
     actividades_disponibles = Actividad.query.outerjoin(
-        MapaRiesgo, Actividad.id_actividad == MapaRiesgo.id_actividad
+        MapaRiesgo,
+        (Actividad.id_actividad == MapaRiesgo.id_actividad)
+        & (Actividad.tipo_actividad == MapaRiesgo.tipo_actividad),
     ).filter(
-        Actividad.tipo_actividad == 'MAPA_RIESGO',
-        MapaRiesgo.id_actividad == None  # Muestra solo las no asignadas
+        db.func.upper(Actividad.tipo_actividad).in_(['MAPA_RIESGO', 'MAPA DE RIESGO']),
+        MapaRiesgo.id_actividad == None,  # Muestra solo las no asignadas
+    ).order_by(
+        Actividad.fecha_actividad.desc(),
+        Actividad.id_actividad.desc(),
     ).all()
 
     estados_flujo = ['Pendiente', 'En Revisión', 'Aprobado', 'Rechazado']
@@ -362,6 +445,63 @@ def vista_dibujar_mapa(mapa_id):
     """ Renderiza la herramienta de dibujo Leaflet """
     mapa = MapaRiesgo.query.get_or_404(mapa_id)
     return render_template('geomatica/dibujar_mapa.html', mapa=mapa)
+
+
+@login_required
+def imprimir_mapa_riesgo(mapa_id):
+    verificar_permiso_dinamico('ver_mapas_riesgo')
+    mapa = MapaRiesgo.query.get_or_404(mapa_id)
+    actividad = Actividad.query.get(mapa.id_actividad) if mapa.id_actividad else None
+    comunidad = actividad.comunidad if actividad and actividad.comunidad else None
+
+    elementos_detalle = []
+    elementos_db = db.session.query(
+        ElementosMapaRiesgo,
+        Simbologia,
+        ST_AsGeoJSON(ElementosMapaRiesgo.geom).label('geojson_str'),
+    ).join(
+        Simbologia, ElementosMapaRiesgo.id_simbologia == Simbologia.id_simbologia
+    ).filter(
+        ElementosMapaRiesgo.id_mapa_riesgo == mapa_id
+    ).all()
+
+    for elem, simb, geojson_str in elementos_db:
+        elementos_detalle.append({
+            'id': elem.id_elemento,
+            'nombre': elem.nombre_propio or simb.nombre_elemento,
+            'categoria': simb.categoria,
+            'simbolo': simb.nombre_elemento,
+            'tipo_geometria': simb.tipo_geometria,
+            'descripcion': elem.descripcion_especifica or '',
+            'estilo': elem.estilo_personalizado or simb.estilo_defecto or {},
+            'geojson': json.loads(geojson_str) if geojson_str else None,
+        })
+
+    poligonal_geojson = None
+    if mapa.poligonal_comunidad is not None:
+        poli_str = db.session.query(ST_AsGeoJSON(MapaRiesgo.poligonal_comunidad)).filter(
+            MapaRiesgo.id_mapa_riesgo == mapa_id
+        ).scalar()
+        if poli_str:
+            poligonal_geojson = json.loads(poli_str)
+
+    _, ruta_segura_img = _resolver_archivo_mapa(mapa.ruta_imagen_mapa)
+    ruta_imagen = (
+        url_for('geomatica.archivo_mapa_riesgo', mapa_id=mapa.id_mapa_riesgo, tipo='imagen')
+        if ruta_segura_img and os.path.isfile(ruta_segura_img)
+        else None
+    )
+
+    return render_template(
+        'geomatica/imprimir_mapa.html',
+        mapa=mapa,
+        actividad=actividad,
+        comunidad=comunidad,
+        elementos=elementos_detalle,
+        poligonal_geojson=poligonal_geojson,
+        ruta_imagen=ruta_imagen,
+        fecha_impresion=datetime.now().strftime('%d/%m/%Y %H:%M'),
+    )
 
 
 @login_required
@@ -471,11 +611,25 @@ def procesar_archivo():
         return redirect(url_for('geomatica.carga_ssbc'))
 
     try:
+        actividad = db.session.get(Actividad, int(id_act_dinamico))
+    except Exception:
+        actividad = None
+    tipo_act = getattr(actividad, 'tipo_actividad', None) if actividad else None
+    if isinstance(tipo_act, str) and tipo_act.strip().upper() not in {'MAPA_RIESGO', 'MAPA DE RIESGO'}:
+        msg = 'La actividad seleccionada no corresponde a Mapa de Riesgo.'
+        if es_ajax:
+            return jsonify({'status': 'error', 'message': msg}), 400
+        flash(msg, 'error')
+        return redirect(url_for('geomatica.carga_ssbc'))
+
+    tipo_actividad_mapa = tipo_act if isinstance(tipo_act, str) and tipo_act.strip() else 'MAPA_RIESGO'
+
+    try:
         nuevo_mapa = MapaRiesgo(
             nombre=nombre,
             descripcion=descripcion,
             id_actividad=int(id_act_dinamico),
-            tipo_actividad='MAPA_RIESGO',
+            tipo_actividad=tipo_actividad_mapa,
             fecha_creacion=datetime.now(),
             ruta_kml=None,
             ruta_imagen_mapa=None 

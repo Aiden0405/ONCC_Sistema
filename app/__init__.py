@@ -158,7 +158,7 @@ def create_app(config_class=Config):
     # 🗺️ CONTROLADORES DE MAPAS
     from app.blueprints.mapas.controllers.riesgo import eliminar_mapa as mapas_cambiar_estado
     from app.blueprints.mapas.controllers.riesgo import mapas_riesgo_index as mapas_index
-    from app.blueprints.mapas.controllers.riesgo import vista_carga_ssbc, vista_dibujar_mapa
+    from app.blueprints.mapas.controllers.riesgo import vista_carga_ssbc, vista_dibujar_mapa, imprimir_mapa_riesgo
     from app.blueprints.mapas.controllers.riesgo import catalogo_index as catalogo_simbolos_index
     from app.blueprints.mapas.controllers.riesgo import crear_simbologia
     from app.blueprints.mapas.controllers.riesgo import listar_simbologia
@@ -177,7 +177,7 @@ def create_app(config_class=Config):
 
     # 🌦️ NUEVOS CONTROLADORES CLIMÁTICOS
     # Asegúrate de guardar el controlador generado previamente en app/blueprints/mapas/controllers/climaticos.py
-    from app.blueprints.mapas.controllers.climaticos import mapas_climaticos_index
+    from app.blueprints.mapas.controllers.climaticos import mapas_climaticos_index, imprimir_mapa_climatico
     from app.blueprints.mapas.controllers.climaticos import procesar_mapa_climatico
     from app.blueprints.mapas.controllers.climaticos import listar_mapas_climaticos
     from app.blueprints.mapas.controllers.climaticos import reporte_mapas_climaticos
@@ -275,6 +275,7 @@ def create_app(config_class=Config):
     app.add_url_rule('/geomatica/', endpoint='geomatica.index', view_func=mapas_index, methods=['GET'])
     app.add_url_rule('/geomatica/carga-ssbc', endpoint='geomatica.carga_ssbc', view_func=vista_carga_ssbc, methods=['GET'])
     app.add_url_rule('/geomatica/dibujar/<int:mapa_id>', endpoint='geomatica.dibujar_mapa', view_func=vista_dibujar_mapa, methods=['GET'])
+    app.add_url_rule('/geomatica/mapas/<int:mapa_id>/imprimir', endpoint='geomatica.imprimir_mapa', view_func=imprimir_mapa_riesgo, methods=['GET'])
     app.add_url_rule('/geomatica/procesar', endpoint='geomatica.procesar_archivo', view_func=mapas_procesar_archivo, methods=['GET', 'POST'])  
     app.add_url_rule('/geomatica/mapas', endpoint='geomatica.obtener_todos_mapas', view_func=obtener_todos_mapas, methods=['GET'])
     app.add_url_rule('/geomatica/crear_mapa', endpoint='geomatica.crear_mapa', view_func=mapas_crear_mapa, methods=['POST'])
@@ -288,6 +289,7 @@ def create_app(config_class=Config):
 
     # 🌦️ NUEVAS REGLAS DE ENRUTAMIENTO CLIMÁTICAS
     app.add_url_rule('/mapas-climaticos', endpoint='mapas.mapas_climaticos_index', view_func=mapas_climaticos_index, methods=['GET'])
+    app.add_url_rule('/mapas-climaticos/<int:mapa_id>/imprimir', endpoint='mapas.imprimir_mapa_climatico', view_func=imprimir_mapa_climatico, methods=['GET'])
     app.add_url_rule('/mapas-climaticos/procesar', endpoint='mapas.procesar_mapa_climatico', view_func=procesar_mapa_climatico, methods=['POST'])
     app.add_url_rule('/mapas-climaticos/lista', endpoint='mapas.listar_mapas_climaticos', view_func=listar_mapas_climaticos, methods=['GET'])
     app.add_url_rule('/mapas-climaticos/reporte', endpoint='mapas.reporte_mapas_climaticos', view_func=reporte_mapas_climaticos, methods=['GET'])

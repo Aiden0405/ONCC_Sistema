@@ -27,7 +27,7 @@ from app.utils.authorization import (
     usuario_gestionable,
     verificar_permiso_dinamico,
 )
-from app.utils.validation import parse_positive_int, validate_email, validate_new_password, validate_person_text
+from app.utils.validation import parse_positive_int, validate_email, validate_password, validate_person_text
 
 
 def _permisos_del_rol(rol):
@@ -228,7 +228,7 @@ def usuario_nuevo():
             
             correo = validate_email(correo)
                 
-            validate_new_password(password)
+            validate_password(password)
             rol_destino = parse_positive_int(id_rol_form, field='El rol')
             bool_estatus = _normalizar_estatus_usuario(
                 estatus_form,
@@ -341,7 +341,7 @@ def usuario_editar(usuario_id):
 
         if nueva_pass:
             try:
-                validate_new_password(nueva_pass)
+                validate_password(nueva_pass)
             except ValueError as error:
                 flash(str(error), 'error')
                 return redirect(url_for('core.usuario_index'))
@@ -435,7 +435,7 @@ def usuario_perfil():
         credencial_actualizada = bool(nueva_pass)
         if nueva_pass:
             try:
-                validate_new_password(nueva_pass)
+                validate_password(nueva_pass)
             except ValueError as error:
                 flash(str(error), 'error')
                 return redirect(url_for('core.usuario_index'))
