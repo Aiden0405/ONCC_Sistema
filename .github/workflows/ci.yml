@@ -1,8 +1,8 @@
-name: CI - Suite de Pruebas ONCC_Sistema
+name: CI - Pipeline Integral ONCC_Sistema
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [ main, develop, aiden ]
   pull_request:
     branches: [ main, develop ]
   workflow_dispatch:
@@ -10,33 +10,20 @@ on:
 env:
   FLASK_ENV: testing
   TESTING: "True"
+  LOGIN_DISABLED: "False"
   WTF_CSRF_ENABLED: "False"
   SECRET_KEY: "ci-secret-key-oncc-testing"
   TZ: "America/Caracas"
-  DATABASE_URL: "postgresql://oncc_user:oncc_pass@localhost:5432/oncc_test"
+  DATABASE_URL: "sqlite:///:memory:"
+  SQLALCHEMY_DATABASE_URI: "sqlite:///:memory:"
 
 jobs:
-  # =========================================================================
-  # ETAPA 1: Humo, Unitarias e Integración / API
-  # =========================================================================
+  # ===========================================================================
+  # ETAPA 1: Humo, Unitarias e Integración / API + Cobertura
+  # ===========================================================================
   smoke-unit-integration:
     name: 1. Humo, Unitarias e Integración
     runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgis/postgis:16-3.4
-        env:
-          POSTGRES_USER: oncc_user
-          POSTGRES_PASSWORD: oncc_pass
-          POSTGRES_DB: oncc_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     steps:
       - name: Descargar código del repositorio
@@ -48,11 +35,11 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Instalar dependencias del proyecto
+      - name: Instalar dependencias del proyecto y herramientas de reporte
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-cov tzdata
+          pip install pytest pytest-cov pytest-html tzdata
 
       - name: Ejecutar Pruebas de Humo (Smoke)
         run: python -m pytest tests/smoke -v
@@ -60,21 +47,26 @@ jobs:
       - name: Ejecutar Pruebas Unitarias (Unit)
         run: python -m pytest tests/unit -v
 
-      - name: Ejecutar Pruebas de Integración y API (Integration)
-        run: python -m pytest tests/integration -v --junitxml=reporte-integracion.xml
+      - name: Ejecutar Pruebas de Integración, Interfaz Base y API
+        run: |
+          python -m pytest tests/smoke tests/unit tests/integration tests/interface -v \
+            --cov=app \
+            --cov-report=term-missing \
+            --html=reporte-core-integracion.html \
+            --self-contained-html
 
-      - name: Subir reporte XML de resultados
+      - name: Guardar reporte HTML de Etapa 1
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reporte-pytest-core
-          path: reporte-integracion.xml
+          name: evidencia-etapa1-core-integracion
+          path: reporte-core-integracion.html
 
-  # =========================================================================
-  # ETAPA 2: Aceptación E2E e Interfaz con Playwright (Chromium)
-  # =========================================================================
+  # ===========================================================================
+  # ETAPA 2: Aceptación E2E e Interfaz Real con Playwright (Chromium)
+  # ===========================================================================
   acceptance-and-ui:
-    name: 2. Aceptación E2E e Interfaz (Playwright)
+    name: 2. Aceptación E2E y Playwright UI
     runs-on: ubuntu-latest
     needs: smoke-unit-integration
 
@@ -92,30 +84,48 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest playwright pytest-playwright tzdata
+          pip install pytest pytest-html playwright pytest-playwright tzdata
           python -m playwright install --with-deps chromium
 
-      - name: Ejecutar Pruebas de Aceptación E2E
-        run: python -m pytest tests/acceptance -v
+      - name: Ejecutar Pruebas de Aceptación E2E y UI en Chromium
+        run: |
+          python -m pytest tests/acceptance tests/ui -v \
+            --html=reporte-aceptacion-ui.html \
+            --self-contained-html
 
-      - name: Ejecutar Pruebas de Interfaz UI (Playwright)
-        run: python -m pytest tests/ui/test_ui_playwright.py -v --junitxml=reporte-ui.xml
-
-      - name: Subir evidencia de pruebas UI
+      - name: Guardar reporte HTML de Etapa 2
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: reporte-playwright-ui
-          path: reporte-ui.xml
+          name: evidencia-etapa2-aceptacion-ui
+          path: reporte-aceptacion-ui.html
 
-  # =========================================================================
-  # ETAPA 3: Verificación rápida de carga con Locust (RNF Rendimiento)
-  # =========================================================================
-  performance-check:
+  # ===========================================================================
+  # ETAPA 3: Prueba de Carga y Concurrencia con Locust (RNF Rendimiento)
+  # ===========================================================================
+  performance-locust:
     name: 3. Carga Concurrente (Locust Headless)
     runs-on: ubuntu-latest
     needs: acceptance-and-ui
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: oncc_user
+          POSTGRES_PASSWORD: oncc_pass
+          POSTGRES_DB: oncc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: "postgresql://oncc_user:oncc_pass@localhost:5432/oncc_test"
+      SQLALCHEMY_DATABASE_URI: "postgresql://oncc_user:oncc_pass@localhost:5432/oncc_test"
 
     steps:
       - name: Descargar código del repositorio
@@ -133,8 +143,29 @@ jobs:
           pip install -r requirements.txt
           pip install locust tzdata
 
-      - name: Levantar servidor Flask y ejecutar Locust (15s / 20 usuarios)
+      - name: Inicializar esquema PostGIS, levantar Flask y ejecutar Locust
         run: |
-          python -c "from app import create_app; app = create_app(); app.run(host='127.0.0.1', port=5000)" &
-          sleep 4
-          locust -f tests/performance/locustfile_divulgacion.py --headless -u 20 -r 5 -t 15s --host=http://127.0.0.1:5000 --exit-code-on-error 1
+          python -c "
+          from sqlalchemy import text
+          from app import create_app, db
+          app = create_app()
+          with app.app_context():
+              db.session.execute(text('CREATE EXTENSION IF NOT EXISTS postgis;'))
+              db.session.commit()
+              db.create_all()
+          app.run(host='127.0.0.1', port=5000)
+          " &
+          sleep 5
+          locust -f tests/performance/locustfile_divulgacion.py \
+            --headless \
+            -u 20 -r 5 -t 15s \
+            --host=http://127.0.0.1:5000 \
+            --html=reporte-rendimiento-locust.html \
+            --exit-code-on-error 1
+
+      - name: Guardar reporte HTML de Etapa 3 (Locust)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidencia-etapa3-rendimiento-locust
+          path: reporte-rendimiento-locust.html

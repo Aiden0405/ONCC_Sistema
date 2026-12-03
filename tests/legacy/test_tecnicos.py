@@ -1,3 +1,4 @@
+from app import db
 from unittest.mock import MagicMock
 
 from flask import Flask, url_for

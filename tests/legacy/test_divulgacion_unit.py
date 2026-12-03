@@ -1,3 +1,8 @@
+from app import db
+import app.services.auditoria as _auditoria_mod
+if not hasattr(_auditoria_mod, "db"):
+    _auditoria_mod.db = db
+
 import sys
 from contextlib import contextmanager
 from datetime import date, datetime
