@@ -4,6 +4,7 @@ import pytest
 
 from app import create_app, db
 from app.models.divulgacion import Publicacion
+from app.models.notificacion import Notificacion
 from app.models.role import (
     ModuloPermiso,
     ModuloSistema,
@@ -38,6 +39,7 @@ def app(monkeypatch):
             UserPermissionOverride,
             ModuloSistema,
             ModuloPermiso,
+            Notificacion,
         ):
             model.__table__.create(bind=db.engines['seguridad'])
         Publicacion.__table__.create(bind=db.engines[None])
@@ -138,6 +140,7 @@ def test_acceptance_operator_can_create_role_and_user(app):
             'correo': 'nuevo.usuario@example.org',
             'id_rol': '2',
             'password': 'ClaveSegura2026*',
+            'password_confirm': 'ClaveSegura2026*',
             'estatus': '1',
         },
         follow_redirects=False,

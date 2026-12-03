@@ -24,6 +24,22 @@ python -m pytest tests -m "not database" -q
 La organización, los marcadores y los comandos por nivel están en [tests/README.md](tests/README.md).
 Ejecuta las pruebas marcadas `database` solo contra una base exclusiva de pruebas.
 
+## Integración continua
+
+El workflow de GitHub Actions está en `.github/workflows/ci.yml`. Se ejecuta al subir
+cambios (`push`), abrir o actualizar un pull request, o iniciarlo manualmente desde la
+pestaña **Actions** de GitHub con **Run workflow**. Instala las dependencias, valida la
+sintaxis y ejecuta las pruebas que no escriben en la base de datos. El reporte JUnit se
+guarda como artefacto de la ejecución.
+
+Para ejecutar localmente los mismos pasos de validación:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m compileall -q app migrations tests
+python -m pytest tests -m "not database" -q
+```
+
 ## Estructura principal
 
 - `app/`: aplicación Flask, controladores, modelos, servicios, plantillas y recursos estáticos.
