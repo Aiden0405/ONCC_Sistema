@@ -1,0 +1,69 @@
+{
+  "info": {
+    "name": "ONCC_Sistema - Pruebas Backend API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "RF-08 Listar Equipos",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/inventario/equipos"
+      }
+    },
+    {
+      "name": "RF-08 Registrar Equipo",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"nombre\":\"Pluvi?metro Davis\",\"serial\":\"ONCC-EQ-010\",\"condicion\":\"Operativo\",\"stock\":3}"
+        },
+        "url": "{{base_url}}/api/inventario/equipos"
+      }
+    },
+    {
+      "name": "RF-09 Registrar Movimiento",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"serial\":\"ONCC-EQ-001\",\"tipo\":\"ENTRADA\",\"cantidad\":2}"
+        },
+        "url": "{{base_url}}/api/inventario/movimientos"
+      }
+    },
+    {
+      "name": "RF-06 Listar Actividades",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/actividades"
+      }
+    },
+    {
+      "name": "RF-07 Listar T?cnicos Activos",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/tecnicos?solo_activos=true"
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:5000"
+    }
+  ]
+}

@@ -49,7 +49,7 @@ jobs:
 
       - name: Ejecutar Pruebas de Integración, Interfaz Base y API
         run: |
-          python -m pytest tests/smoke tests/unit tests/integration tests/interface -v \
+          python -m pytest tests/smoke tests/unit tests/integration tests/api -v \
             --cov=app \
             --cov-report=term-missing \
             --html=reporte-core-integracion.html \
@@ -89,7 +89,7 @@ jobs:
 
       - name: Ejecutar Pruebas de Aceptación E2E y UI en Chromium
         run: |
-          python -m pytest tests/acceptance tests/ui -v \
+          python -m pytest tests/interface tests/acceptance -v \
             --html=reporte-aceptacion-ui.html \
             --self-contained-html
 

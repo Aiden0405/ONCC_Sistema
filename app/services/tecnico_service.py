@@ -147,7 +147,7 @@ class TecnicoService:
         }, None
 
     @staticmethod
-    def crear_tecnico(datos):
+    def crear_tecnico(datos, usuario_auditoria=None):
         valores, error = TecnicoService._validar_datos_tecnico(datos)
         if error:
             return {'ok': False, 'error': error}

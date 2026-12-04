@@ -316,7 +316,8 @@ function generarTablaDias(datosExistentes = {}) {
 
             listaEquipos.forEach(equipo => {
                 const id = equipo.id || equipo.id_equipo;
-                const nombre = equipo.nombre || equipo.nombre_equipo || equipo.descripcion || `Equipo #${id}`;
+                const etiquetaBase = [equipo.codigo, equipo.tipo_equipo && equipo.tipo_equipo !== 'N/D' ? equipo.tipo_equipo : null].filter(Boolean).join(' - ');
+                const nombre = equipo.nombre || equipo.nombre_equipo || etiquetaBase || equipo.descripcion || `Equipo #${id}`;
                 selectEquipo.innerHTML += `<option value="${id}">${nombre}</option>`;
             });
         } catch (error) {

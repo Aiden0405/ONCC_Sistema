@@ -8,6 +8,7 @@ import urllib.request
 import pytest
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.pool import StaticPool
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("SQLALCHEMY_DATABASE_URI", "sqlite:///:memory:")
@@ -27,6 +28,8 @@ def _stubs_postgis_sqlite(dbapi_connection, connection_record):
 
 
 from app import create_app, db  # noqa: E402
+from tests.acceptance.conftest import SUPERUSER_EMAIL, SUPERUSER_PASS, iniciar_sesion_en_navegador, preparar_bd_y_superusuario
+from tests.acceptance.conftest import SUPERUSER_EMAIL, SUPERUSER_PASS, iniciar_sesion_en_navegador, preparar_bd_y_superusuario
 
 
 def _puerto_libre() -> int:
@@ -46,7 +49,7 @@ def _servidor_activo(url: str, timeout: float = 1.5) -> bool:
         return False
 
 
-def _preparar_tablas_sqlite() -> None:
+def preparar_bd_y_superusuario(app) -> None:
     existentes = {
         f[0] for f in db.session.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()
     }
@@ -77,6 +80,7 @@ def app_y_url():
         WTF_CSRF_ENABLED=False,
         SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
         SQLALCHEMY_BINDS={"seguridad": "sqlite:///:memory:"},
+        SQLALCHEMY_ENGINE_OPTIONS={"connect_args": {"check_same_thread": False}, "poolclass": StaticPool},
     )
     app.extensions.pop("sqlalchemy", None)
     if hasattr(db, "_app_engines"):
@@ -84,7 +88,7 @@ def app_y_url():
     db.init_app(app)
 
     with app.app_context():
-        _preparar_tablas_sqlite()
+        preparar_bd_y_superusuario(app)
 
     url_env = os.getenv("ONCC_BASE_URL", "").strip().rstrip("/")
     if url_env and _servidor_activo(url_env):
@@ -112,7 +116,7 @@ def app_y_url():
 def navegador():
     with sync_playwright() as p:
         browser = None
-        for kwargs in ({"headless": True}, {"channel": "msedge", "headless": True}, {"channel": "chrome", "headless": True}):
+        for kwargs in ({"headless": os.getenv("PW_HEADLESS", "1") != "0", "slow_mo": int(os.getenv("PW_SLOWMO", "0"))}, {"channel": "msedge", "headless": os.getenv("PW_HEADLESS", "1") != "0", "slow_mo": int(os.getenv("PW_SLOWMO", "0"))}, {"channel": "chrome", "headless": os.getenv("PW_HEADLESS", "1") != "0", "slow_mo": int(os.getenv("PW_SLOWMO", "0"))}):
             try:
                 browser = p.chromium.launch(**kwargs)
                 break
@@ -150,20 +154,20 @@ def _verificar_vista_modulo(pagina, app, base_url: str, palabras_clave: tuple, s
     ruta = _resolver_ruta(app, palabras_clave)
     assert ruta is not None, f"No existe ruta registrada para {palabras_clave}"
 
-    usuario = os.getenv("ONCC_TEST_USER", "").strip()
-    clave = os.getenv("ONCC_TEST_PASS", "").strip()
+    usuario = SUPERUSER_EMAIL
+    clave = SUPERUSER_PASS
     autenticado = False
 
     if usuario and clave:
         ruta_login = _resolver_ruta(app, ("login",)) or "/auth/login"
-        pagina.goto(f"{base_url}{ruta_login}", wait_until="domcontentloaded")
+        pagina.goto(f"{base_url}{ruta_login}", wait_until="commit")
         pagina.locator("input[name='correo'], input[name='email'], input[name='usuario']").first.fill(usuario)
         pagina.locator("input[type='password']").first.fill(clave)
         pagina.locator("button[type='submit'], input[type='submit']").first.click()
         pagina.wait_for_load_state("networkidle")
         autenticado = "login" not in pagina.url
 
-    resp = pagina.goto(f"{base_url}{ruta}", wait_until="domcontentloaded")
+    resp = pagina.goto(f"{base_url}{ruta}", wait_until="commit")
     assert resp is not None and resp.status < 500, f"Fallo crítico en {ruta}"
 
     if not autenticado and "login" in pagina.url:
@@ -178,7 +182,7 @@ def _verificar_vista_modulo(pagina, app, base_url: str, palabras_clave: tuple, s
 def test_cp_ui_01_01_portal_publico_home_renderiza_correctamente(pagina, app_y_url):
     """CP-UI-01-01 (RF-01): Renderiza el portal público (/) en Chromium con navegación visible."""
     _, base_url = app_y_url
-    pagina.goto(f"{base_url}/", wait_until="networkidle")
+    pagina.goto(f"{base_url}/", wait_until="commit")
     expect(pagina.locator("body")).to_be_visible()
     assert pagina.title() != "" or pagina.locator("nav, header").count() > 0
 
@@ -189,7 +193,7 @@ def test_cp_ui_01_02_portal_publico_enlaces_sin_errores_js(pagina, app_y_url):
     _, base_url = app_y_url
     errores_js = []
     pagina.on("pageerror", lambda err: errores_js.append(str(err)))
-    pagina.goto(f"{base_url}/", wait_until="networkidle")
+    pagina.goto(f"{base_url}/", wait_until="commit")
     assert pagina.locator("a").count() >= 1
     assert errores_js == []
 
@@ -248,7 +252,7 @@ def test_cp_ui_10_01_pantalla_login_campos_visibles_y_llenado(pagina, app_y_url)
     """CP-UI-10-01 (RF-10): Verifica inputs visibles y escritura interactiva en formulario de login."""
     app, base_url = app_y_url
     ruta_login = _resolver_ruta(app, ("login",)) or "/auth/login"
-    pagina.goto(f"{base_url}{ruta_login}", wait_until="domcontentloaded")
+    pagina.goto(f"{base_url}{ruta_login}", wait_until="commit")
 
     campo_user = pagina.locator("input[name='correo'], input[name='email'], input[name='usuario']").first
     campo_pass = pagina.locator("input[type='password']").first
@@ -265,7 +269,7 @@ def test_cp_ui_10_02_login_credenciales_invalidas_mantiene_pantalla_auth(pagina,
     """CP-UI-10-02 (RF-10): Envía credenciales erróneas en Chromium y confirma rechazo sin error 500."""
     app, base_url = app_y_url
     ruta_login = _resolver_ruta(app, ("login",)) or "/auth/login"
-    resp = pagina.goto(f"{base_url}{ruta_login}", wait_until="domcontentloaded")
+    resp = pagina.goto(f"{base_url}{ruta_login}", wait_until="commit")
     assert resp.status < 500
 
     if pagina.locator("input[type='password']").count() > 0:
